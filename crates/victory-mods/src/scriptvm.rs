@@ -1319,6 +1319,18 @@ pub(crate) fn convoy_driver_next() {
     CONVOY_DRIVER_NEXT.store(true, Ordering::Release);
 }
 
+/// A car taken for the convoy (moved behind the player), waiting for its driver.
+pub(crate) fn set_convoy_car(car: [u64; 2]) {
+    if let Ok(mut slot) = LAST_CONVOY_CAR.lock() {
+        *slot = Some(car);
+    }
+}
+
+/// Whether a convoy driver was asked for and not made yet.
+pub(crate) fn convoy_driver_pending() -> bool {
+    CONVOY_DRIVER_NEXT.load(Ordering::Acquire)
+}
+
 /// Whether a convoy car was made and waits for its driver.
 pub(crate) fn convoy_has_car() -> bool {
     LAST_CONVOY_CAR.lock().is_ok_and(|c| c.is_some())

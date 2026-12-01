@@ -448,21 +448,45 @@ fn convoy_tick(image: usize) {
     if step == 0 || SQUAD_LEFT.load(Acquire) > 0 || GANG_LEFT.load(Acquire) > 0 || crate::scriptvm::spawn_busy() {
         return;
     }
+    // The spawner reads as free while a model streams, so wait for what was asked: a driver
+    // only once its car exists, the next car only once the last driver is seated. Thirty
+    // seconds without it ends the convoy.
+    static WAIT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    let ready = if step % 2 == 1 { crate::scriptvm::convoy_has_car() } else { !crate::scriptvm::convoy_driver_pending() };
+    if !ready {
+        let mut since = WAIT.lock().unwrap_or_else(|e| e.into_inner());
+        let started = *since.get_or_insert_with(std::time::Instant::now);
+        if started.elapsed() > std::time::Duration::from_secs(30) {
+            *since = None;
+            CONVOY_STEP.store(0, Release);
+            crate::scan::log("convoy: stopped (the car or its driver did not appear in 30 s)");
+        }
+        return;
+    }
+    *WAIT.lock().unwrap_or_else(|e| e.into_inner()) = None;
     if CONVOY_STEP.fetch_update(AcqRel, Acquire, |n| n.checked_sub(1)).is_err() {
         return;
     }
     if step % 2 == 0 {
-        // A copy of the player's vehicle, 10 m (then 18 m) behind.
-        let key = player_vehicle_guid(image).and_then(|v| crate::pedpool::entity_model_key_ref(image, v));
+        // The nearest car not already in the convoy, moved 10 m (then 18 m) behind the
+        // player: the move Bring nearest makes. (Making a new vehicle fails in this build:
+        // the game's creation task reports the model not streamable.)
+        static USED: std::sync::Mutex<Vec<[u64; 2]>> = std::sync::Mutex::new(Vec::new());
+        let mut used = USED.lock().unwrap_or_else(|e| e.into_inner());
+        if step == 4 {
+            used.clear();
+        }
         let behind = if step == 4 { -10.0 } else { -18.0 };
-        let (Some(key), Some((pos, heading))) = (key, crate::pedpool::player_spawn_pose(image, behind)) else {
+        let car = crate::pedpool::nearby_vehicle_targets(image, 120.0, 6).into_iter().map(|c| c.0).find(|c| !used.contains(c));
+        let (Some(car), Some((pos, _))) = (car, crate::pedpool::player_spawn_pose(image, behind)) else {
             CONVOY_STEP.store(0, Release);
-            crate::scan::log("convoy: stopped (no vehicle of the player's to copy)");
+            crate::scan::log("convoy: stopped (no car nearby to take)");
             return;
         };
-        crate::scriptvm::convoy_car_next();
-        let line = crate::scriptvm::start_spawn(image, crate::scriptvm::SpawnKind::Vehicle { auto_enter: false }, format!("convoy car {key:#018X}"), key, pos, heading);
-        crate::scan::log(&format!("convoy: {line}"));
+        used.push(car);
+        warp_entity_ref_no_offset(image, car, pos);
+        crate::scriptvm::set_convoy_car(car);
+        crate::scan::log(&format!("convoy: took car {:016x}:{:016x}", car[0], car[1]));
     } else if crate::scriptvm::convoy_has_car() {
         crate::scriptvm::convoy_driver_next();
         let line = crate::pedpool::spawn_player_clone(image);
