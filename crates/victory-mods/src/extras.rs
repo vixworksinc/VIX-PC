@@ -1146,6 +1146,12 @@ fn kill_peds(image: usize, radius: f32) -> String {
         let Some(guid) = crate::pedpool::guid_of(image, ped) else {
             continue;
         };
+        // Already dead (an explosion's victims): killing a body again sends the game's death
+        // code after a ped it has let go of, and it crashes reading a null pointer.
+        let mut args = [guid[0], guid[1]];
+        if invoke_slots(image, GET_ENTITY_HEALTH_RVA, &mut args, 1)[0] as i32 <= 0 {
+            continue;
+        }
         let mut args = [guid[0], guid[1], 0, 0, 0, 0, 0];
         invoke_slots(image, SET_ENTITY_HEALTH_RVA, &mut args, 0);
         killed += 1;
