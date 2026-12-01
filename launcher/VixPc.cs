@@ -15,7 +15,7 @@ using System.Windows.Forms;
 
 namespace VixPc
 {
-    enum Mode { Performance, RayTraced }
+    enum Mode { Performance }
 
     static class Theme
     {
@@ -63,7 +63,7 @@ namespace VixPc
                 {
                     var kv = line.Split('=');
                     if (kv.Length != 2) continue;
-                    if (kv[0] == "mode") s.Mode = kv[1] == "rt" ? Mode.RayTraced : Mode.Performance;
+                    if (kv[0] == "mode") s.Mode = Mode.Performance;
                     if (kv[0] == "framegen") s.FrameGen = kv[1] != "0";
                     if (kv[0] == "res720") s.Res720 = kv[1] == "1";
                     if (kv[0] == "res4k") s.Res4K = kv[1] == "1";
@@ -74,7 +74,7 @@ namespace VixPc
         }
         public void Save()
         {
-            try { File.WriteAllLines(FilePath, new[] { "mode=" + (Mode == Mode.RayTraced ? "rt" : "perf"), "framegen=" + (FrameGen ? "1" : "0"), "res720=" + (Res720 ? "1" : "0"), "res4k=" + (Res4K ? "1" : "0") }); }
+            try { File.WriteAllLines(FilePath, new[] { "mode=perf", "framegen=" + (FrameGen ? "1" : "0"), "res720=" + (Res720 ? "1" : "0"), "res4k=" + (Res4K ? "1" : "0") }); }
             catch { }
         }
     }
@@ -208,10 +208,9 @@ namespace VixPc
     {
         readonly Settings settings = Settings.Load();
         readonly LibraryItem perf = new LibraryItem("Performance", "Best frame rate");
-        readonly LibraryItem rt = new LibraryItem("Ray Traced", "Console lighting");
         readonly Toggle frameGen = new Toggle("Frame generation", "Doubles the frames shown (AMD FSR 3)");
         readonly Toggle res720 = new Toggle("720p", "Lower resolution: softer picture, a little faster");
-        readonly Toggle res4k = new Toggle("4K", "Sharper picture, slower (Performance mode only)");
+        readonly Toggle res4k = new Toggle("4K", "Sharper picture, slower");
         readonly PlayButton play = new PlayButton { Text = "PLAY" };
         readonly Panel hero = new Panel();
         string status = "";
@@ -253,11 +252,8 @@ namespace VixPc
                 using (var f = Theme.Font(8f, FontStyle.Bold)) using (var b = new SolidBrush(Theme.Dim)) e.Graphics.DrawString("LIBRARY", f, b, 18, 18);
             };
             perf.SetBounds(0, 48, 250, 64);
-            rt.SetBounds(0, 112, 250, 64);
             perf.Click += (s, e) => Pick(Mode.Performance);
-            rt.Click += (s, e) => Pick(Mode.RayTraced);
             side.Controls.Add(perf);
-            side.Controls.Add(rt);
 
             // The big panel.
             hero.Dock = DockStyle.Fill;
@@ -281,7 +277,7 @@ namespace VixPc
             Controls.Add(hero);
             Controls.Add(side);
             Controls.Add(bar);
-            // Always opens in Performance: Ray Traced runs only when picked, for that launch.
+            // One mode: Performance.
             Pick(Mode.Performance);
             LoadHardware();
         }
@@ -364,9 +360,7 @@ namespace VixPc
             settings.Mode = mode;
             settings.Save();
             perf.Selected = mode == Mode.Performance;
-            rt.Selected = mode == Mode.RayTraced;
             perf.Invalidate();
-            rt.Invalidate();
             hero.Invalidate();
         }
 
@@ -385,10 +379,9 @@ namespace VixPc
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             var r = hero.ClientRectangle;
-            bool rtMode = settings.Mode == Mode.RayTraced;
             // The art: a sunset sky over a dark horizon, drawn here.
-            var top = rtMode ? Color.FromArgb(255, 120, 60) : Color.FromArgb(255, 170, 60);
-            var mid = rtMode ? Color.FromArgb(150, 40, 110) : Color.FromArgb(200, 70, 90);
+            var top = Color.FromArgb(255, 170, 60);
+            var mid = Color.FromArgb(200, 70, 90);
             var low = Color.FromArgb(25, 15, 45);
             using (var b = new LinearGradientBrush(r, top, low, 90f))
             {
@@ -428,14 +421,12 @@ namespace VixPc
             using (var b = new LinearGradientBrush(new Rectangle(0, r.Height / 2, r.Width, r.Height / 2 + 1), Color.FromArgb(0, Theme.Back), Theme.Back, 90f))
                 g.FillRectangle(b, 0, r.Height / 2, r.Width, r.Height / 2 + 1);
 
-            using (var f = Theme.Font(9f, FontStyle.Bold)) using (var b = new SolidBrush(Theme.Gold)) g.DrawString(rtMode ? "RAY TRACED" : "PERFORMANCE", f, b, 48, r.Height - 250);
+            using (var f = Theme.Font(9f, FontStyle.Bold)) using (var b = new SolidBrush(Theme.Gold)) g.DrawString("PERFORMANCE", f, b, 48, r.Height - 250);
             using (var f = Theme.Font(34f, FontStyle.Bold)) using (var b = new SolidBrush(Theme.Text)) g.DrawString("VIX-PC", f, b, 42, r.Height - 228);
-            string line = rtMode
-                ? "The game's own ray-traced lighting: shadowed skin, lit interiors. Heavier on RAM and fps."
-                : "Our fastest build: no ray tracing, every speed-up on.";
-            string fps = rtMode
-                ? (settings.FrameGen ? "On the RTX 4070 test PC: about 10-14 fps rendered, ~20-28 shown" : "On the RTX 4070 test PC: about 10-14 fps")
-                : (settings.FrameGen ? "On the RTX 4070 test PC: about 18-22 fps rendered walking, ~36-44 shown" : "On the RTX 4070 test PC: about 18-22 fps walking");
+            string line = "Every speed-up on. Pick your options and press PLAY.";
+            string fps = settings.FrameGen
+                ? "On the RTX 4070 test PC: about 18-22 fps rendered walking, ~36-44 shown"
+                : "On the RTX 4070 test PC: about 18-22 fps walking";
             using (var f = Theme.Font(10.5f)) using (var b = new SolidBrush(Theme.Text)) g.DrawString(line, f, b, 48, r.Height - 166);
             using (var f = Theme.Font(9f)) using (var b = new SolidBrush(Theme.Dim)) g.DrawString(fps + (status.Length > 0 ? "   ·   " + status : ""), f, b, 48, r.Height - 142);
             // This PC, top left, on a dark plate so it reads over the sky.
@@ -470,10 +461,9 @@ namespace VixPc
             }
             if (!EnsureGamePath(dir)) return;
             var args = "";
-            if (settings.Mode == Mode.RayTraced) args += " rt";
             if (!settings.FrameGen) args += " noframegen";
             if (settings.Res720) args += " 720";
-            else if (settings.Res4K && settings.Mode == Mode.Performance) args += " 4k";
+            else if (settings.Res4K) args += " 4k";
             settings.Save();
             var info = new ProcessStartInfo("cmd.exe", "/c \"\"" + script + "\"" + args + "\"")
             {

@@ -28,7 +28,6 @@ rem          Start VIX-PC.cmd shade    (corner and crease darkening back on; off
 rem                                       blacked out floors and ceilings: VICTORY_AMBIENT_SHADE)
 rem          Start VIX-PC.cmd fast     (the 4070 preset's 2.5 GB of card memory held for game buffers
 rem                                       ahead of textures again: maybe faster, textures can go missing)
-rem          Start VIX-PC.cmd rt     (the game's own ray-traced light: lit interiors, about a third slower)
 rem          Start VIX-PC.cmd more     (the game may keep 6 GB of its memory in RAM instead of ~4.5: its texture
 rem                                       streaming pages less; a test for low-detail faces, RAM runs fuller)
 rem          Start VIX-PC.cmd record (frame recorder ready: double-click 'Record frame now.cmd' to save the frame on
@@ -199,7 +198,6 @@ for %%a in (%*) do (
   if /i "%%a"=="softshade" set "SHADE=1,0.6"
   if /i "%%a"=="oldlight" set "AMB=1.6" & set "FLOOR=0.6" & set "SHADE=0,0.6"
   if /i "%%a"=="fast" set "RESERVE=1"
-  if /i "%%a"=="rt" set "O_RT= -RayTracing"
   if /i "%%a"=="fps" set "O_PANEL="
   if /i "%%a"=="fullstage" set "STAGE="
   if /i "%%a"=="stage48" set "STAGE=48"
