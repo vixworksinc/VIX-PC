@@ -390,7 +390,7 @@ fn squad_tick(image: usize) {
     if SQUAD_LEFT.load(std::sync::atomic::Ordering::Acquire) == 0 || crate::scriptvm::spawn_busy() {
         return;
     }
-    if SQUAD_LEFT.fetch_update(AcqRel, AcqRel, |n| n.checked_sub(1)).is_ok() {
+    if SQUAD_LEFT.fetch_update(AcqRel, std::sync::atomic::Ordering::Acquire, |n| n.checked_sub(1)).is_ok() {
         crate::scriptvm::arm_next_ped();
         let line = crate::pedpool::spawn_player_clone(image);
         crate::scan::log(&format!("squad: {line}"));
