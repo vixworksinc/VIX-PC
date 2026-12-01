@@ -1194,6 +1194,14 @@ fn label(entry: &Entry) -> String {
         "extras.cars.launch" => "Launch nearby cars",
         "extras.cars.explode" => "Blow up nearby cars",
         "extras.launch.me" => "Launch my vehicle",
+        "extras.ring" => "Explosion ring",
+        "extras.peds.hide" => "Hide nearby people",
+        "extras.peds.show" => "Show nearby people",
+        "extras.cars.repairall" => "Repair all nearby cars",
+        "extras.car.hop" => "Hop my car",
+        "extras.model.save" => "Save nearest model",
+        "extras.model.spawn" => "Spawn saved model",
+        "extras.model.saved" => "Saved model",
         "extras.tp.forward" => "Teleport forward",
         "extras.peds.rain" => "Rain people",
         "extras.peds.bring" => "Bring everyone to me",
@@ -1802,6 +1810,9 @@ pub fn install_default() {
             .with(Entry::Action("extras.cars.launch"))
             .with(Entry::Action("extras.cars.rain"))
             .with(Entry::Action("extras.explode.ahead"))
+            .with(Entry::Action("extras.ring"))
+            .with(Entry::Action("extras.peds.hide"))
+            .with(Entry::Action("extras.peds.show"))
             .with(Entry::Submenu("Chaos"))
             .with(Entry::Readout("extras.status")),
     );
@@ -1828,7 +1839,19 @@ pub fn install_default() {
             page.entries.retain(|e| *e != Entry::Action("extras.chaos.sweep"));
         }
     }
-    promote(&mut menu, "World", &[Entry::Submenu("Weather")]);    menu.set_options(
+    promote(&mut menu, "World", &[Entry::Submenu("Weather")]);
+    // Two more on the Vehicles page, after Repair.
+    if let Some(page) = menu.pages.iter_mut().find(|p| p.name == "Vehicles") {
+        let at = page.entries.iter().position(|e| *e == Entry::Action("vehicle.repair")).map_or(page.entries.len(), |i| i + 1);
+        page.entries.insert(at, Entry::Action("extras.car.hop"));
+        page.entries.insert(at, Entry::Action("extras.cars.repairall"));
+    }
+    // Save any person or animal near you (an alligator in the swamp), spawn it anywhere.
+    if let Some(page) = menu.pages.iter_mut().find(|p| p.name == "Spawners") {
+        page.entries.insert(0, Entry::Readout("extras.model.saved"));
+        page.entries.insert(0, Entry::Action("extras.model.spawn"));
+        page.entries.insert(0, Entry::Action("extras.model.save"));
+    }    menu.set_options(
         "player.noclip.speed",
         &["5", "10", "20", "35", "50", "100", "500", "1000"],
     );

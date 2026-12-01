@@ -2892,6 +2892,14 @@ pub(crate) fn nearby_vehicle_targets(image: usize, radius: f32, max: usize) -> V
         .collect()
 }
 
+/// Repairs and washes a vehicle by reference (the same two calls as the Repair action).
+pub(crate) fn repair_vehicle_ref(image: usize, guid: [u64; 2]) {
+    let mut fixed = [guid[0], guid[1]];
+    invoke_slots(image, SET_VEHICLE_FIXED_RVA, &mut fixed, 0);
+    let mut clean = [guid[0], guid[1], 0.0f32.to_bits() as u64];
+    invoke_slots(image, SET_VEHICLE_DIRT_LEVEL_RVA, &mut clean, 0);
+}
+
 /// `SET_ENTITY_VELOCITY` on a reference, for the menu's launch actions.
 pub(crate) fn set_velocity(image: usize, guid: [u64; 2], vel: [f32; 3]) {
     set_entity_velocity_ref(image, guid, vel);

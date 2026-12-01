@@ -74,6 +74,12 @@ enum Request {
     PopHeads(f32),
     NextPopWeapon,
     DropCars(f32),
+    ExplosionRing,
+    PeopleVisible(f32, bool),
+    RepairAll,
+    HopCar,
+    SaveModel,
+    SpawnSaved,
     LaunchMe,
     LaunchCars(f32),
     ExplodeCars(f32),
@@ -269,6 +275,20 @@ pub fn tick() {
             request = Some(Request::ExplodeCars(radius_choice(&menu)));
         } else if menu.take_action("extras.peds.kill") {
             request = Some(Request::KillPeds(radius_choice(&menu)));
+        } else if menu.take_action("extras.model.save") {
+            request = Some(Request::SaveModel);
+        } else if menu.take_action("extras.model.spawn") {
+            request = Some(Request::SpawnSaved);
+        } else if menu.take_action("extras.ring") {
+            request = Some(Request::ExplosionRing);
+        } else if menu.take_action("extras.peds.hide") {
+            request = Some(Request::PeopleVisible(radius_choice(&menu), false));
+        } else if menu.take_action("extras.peds.show") {
+            request = Some(Request::PeopleVisible(radius_choice(&menu), true));
+        } else if menu.take_action("extras.cars.repairall") {
+            request = Some(Request::RepairAll);
+        } else if menu.take_action("extras.car.hop") {
+            request = Some(Request::HopCar);
         } else if menu.take_action("extras.cars.drop") {
             request = Some(Request::DropCars(radius_choice(&menu)));
         } else if menu.take_action("extras.pop.cycle") {
@@ -426,6 +446,12 @@ fn run(image: usize, request: Request) -> String {
         Request::PopHeads(radius) => pop_heads(image, radius),
         Request::NextPopWeapon => next_pop_weapon(image),
         Request::DropCars(radius) => drop_cars_on_people(image, radius),
+        Request::ExplosionRing => explosion_ring(image),
+        Request::PeopleVisible(radius, on) => set_people_visible(image, radius, on),
+        Request::RepairAll => repair_all(image),
+        Request::HopCar => hop_car(image),
+        Request::SaveModel => save_nearest_model(image),
+        Request::SpawnSaved => spawn_saved_model(image),
         Request::LaunchMe => launch_me(image),
         Request::LaunchCars(radius) => launch_cars(image, radius),
         Request::ExplodeCars(radius) => explode_cars(image, radius),
@@ -613,6 +639,95 @@ fn drop_cars_on_people(image: usize, radius: f32) -> String {
         crate::pedpool::set_velocity(image, *car, [0.0, 0.0, -30.0]);
     }
     format!("drop cars: {} cars on {} people", cars.len().min(people.len()), people.len())
+}
+
+/// Eight explosions in a 12 m ring around the player.
+fn explosion_ring(image: usize) -> String {
+    let Some(me) = player_ped_ref(image) else {
+        return "ring: no player yet".to_owned();
+    };
+    let Some(c) = entity_coords_native(image, me) else {
+        return "ring: no position".to_owned();
+    };
+    for i in 0..8 {
+        let a = i as f32 / 8.0 * std::f32::consts::TAU;
+        let mut args = [
+            crate::scriptvm::pack_xy(c[0] + a.cos() * 12.0, c[1] + a.sin() * 12.0),
+            c[2].to_bits() as u64,
+            0,
+            1.0f32.to_bits() as u64,
+            1,
+            0,
+            1.0f32.to_bits() as u64,
+        ];
+        invoke_slots(image, ADD_EXPLOSION_RVA, &mut args, 0);
+    }
+    "explosion ring: 8 around you".to_owned()
+}
+
+/// Hides or shows the people around the player (the Invisible switch's call, on them).
+fn set_people_visible(image: usize, radius: f32, visible: bool) -> String {
+    let people = people_near(image, radius, 24);
+    for (guid, _) in &people {
+        let mut args = [guid[0], guid[1], u64::from(visible)];
+        invoke_slots(image, SET_ENTITY_VISIBLE_RVA, &mut args, 0);
+    }
+    format!("{} {} people", if visible { "showed" } else { "hid" }, people.len())
+}
+
+/// Repairs and washes the player's vehicle and up to 12 around it.
+fn repair_all(image: usize) -> String {
+    let mut cars: Vec<[u64; 2]> = crate::pedpool::nearby_vehicle_targets(image, 80.0, 12).into_iter().map(|c| c.0).collect();
+    if let Some(mine) = player_vehicle_guid(image) {
+        cars.push(mine);
+    }
+    for car in &cars {
+        crate::pedpool::repair_vehicle_ref(image, *car);
+    }
+    format!("repaired {} cars", cars.len())
+}
+
+/// A quick hop of the player's vehicle (12 m/s up).
+fn hop_car(image: usize) -> String {
+    let Some(car) = player_vehicle_guid(image) else {
+        return "hop: get in a vehicle first".to_owned();
+    };
+    crate::pedpool::set_velocity(image, car, [0.0, 0.0, 12.0]);
+    "hop!".to_owned()
+}
+
+/// The model saved by "Save nearest model" (`saved-model.txt` in the menu's folder).
+fn saved_model_path() -> std::path::PathBuf {
+    menu::root_dir().join("saved-model.txt")
+}
+
+/// Saves the model of the nearest person or animal, to spawn it anywhere later.
+fn save_nearest_model(image: usize) -> String {
+    let Some(ped) = crate::pedpool::nearby_peds(image, 120.0, 1).into_iter().next() else {
+        return "save model: nobody within 120 m".to_owned();
+    };
+    let Some(key) = crate::pedpool::entity_model_key(image, ped) else {
+        return "save model: its model could not be read".to_owned();
+    };
+    if std::fs::write(saved_model_path(), format!("{key:#018X}\n")).is_err() {
+        return "save model: could not write the file".to_owned();
+    }
+    menu::set_readout("extras.model.saved", format!("{key:#018X}"));
+    format!("saved model {key:#018X}")
+}
+
+/// Spawns the saved model in front of the player (the same spawn as "copy nearest ped").
+fn spawn_saved_model(image: usize) -> String {
+    let key = std::fs::read_to_string(saved_model_path())
+        .ok()
+        .and_then(|s| u64::from_str_radix(s.trim().trim_start_matches("0x").trim_start_matches("0X"), 16).ok());
+    let Some(key) = key.filter(|k| *k != 0) else {
+        return "spawn saved: save a model first".to_owned();
+    };
+    let Some((pos, heading)) = crate::pedpool::player_spawn_pose(image, 4.0) else {
+        return "spawn saved: no player position".to_owned();
+    };
+    crate::scriptvm::start_spawn(image, crate::scriptvm::SpawnKind::Ped, format!("saved model {key:#018X}"), key, pos, heading)
 }
 
 /// Brings the people around the player into a ring 3 m around the player.
