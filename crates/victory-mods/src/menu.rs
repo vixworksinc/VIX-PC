@@ -1191,6 +1191,10 @@ fn label(entry: &Entry) -> String {
         "extras.cars.launch" => "Launch nearby cars",
         "extras.cars.explode" => "Blow up nearby cars",
         "extras.launch.me" => "Launch me",
+        "extras.tp.forward" => "Teleport forward",
+        "extras.peds.rain" => "Rain people",
+        "extras.peds.bring" => "Bring everyone to me",
+        "extras.cars.rain" => "Car rain",
         "extras.chaos.heal" => "Full heal",
         "extras.chaos.god" => "God mode (30 s)",
         "extras.chaos.invisible" => "Invisible (20 s)",
@@ -1292,6 +1296,7 @@ fn hint(entry: &Entry) -> &'static str {
         return line;
     }
     match entry {
+        Entry::Submenu("Mayhem") => "Everything that hits the people and cars around you",
         Entry::Submenu("Player") => "God mode, fly, teleport, invisible, health, wanted level, fast run",
         Entry::Submenu("Menu Settings") => "This panel: look, overlay, profiles, config, diagnostics",
         Entry::Submenu("Chaos") => "Timed effects: 20-30 s of god mode, sprint, invisibility and more",
@@ -1328,7 +1333,7 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Toggle("menu.particles") => "The drifting specks over the header band",
         Entry::Toggle("menu.hints") => "The one-line description under the list",
         Entry::Toggle("menu.footer") => "The version and frame-rate line under the list",
-        Entry::Choice("menu.theme") => "A whole palette: sunset, vice, mono or custom",
+        Entry::Choice("menu.theme") => "A whole palette: vix (the default), sunset, vice, mono or custom",
         Entry::Choice("menu.opacity") => "How solid the panel's backdrop is",
         Entry::Choice("menu.pos.x") => "Free keeps the dragged box; left, center or right snaps it",
         Entry::Choice("menu.pos.y") => "Free keeps the dragged box; top, middle or bottom snaps it",
@@ -1485,8 +1490,8 @@ const CHOICES: &[(&str, &[&str], &str)] = &[
     ("overlay.size", &["small", "normal", "large", "extra large"], "normal"),
     ("overlay.toast.scale", &["small", "medium", "large"], "medium"),
     ("overlay.toast.seconds", &["0.5", "1", "1.5", "2", "3"], "1.5"),
-    ("menu.theme", &["sunset", "vice", "mono", "custom"], "sunset"),
-    ("menu.opacity", &["solid", "glass", "clear"], "glass"),
+    ("menu.theme", &["vix", "sunset", "vice", "mono", "custom"], "vix"),
+    ("menu.opacity", &["solid", "glass", "clear"], "solid"),
     ("menu.pos.x", &["free", "left", "center", "right"], "free"),
     ("menu.pos.y", &["free", "top", "middle", "bottom"], "free"),
     ("menu.header", &["small", "normal", "large", "tall"], "normal"),
@@ -1533,12 +1538,14 @@ const DEFAULT_CHOICES: [(&str, &str); 33] = {
 
 /// Every switch and its default. The FPS box is off: Broadside already has
 /// its own frame-rate line, and the menu should cost nothing while closed.
-const DEFAULT_TOGGLES: [(&str, bool); 7] = [
+const DEFAULT_TOGGLES: [(&str, bool); 8] = [
     ("overlay.fps", false),
     ("overlay.frame", true),
     ("menu.banner", true),
-    ("menu.border", true),
-    ("menu.particles", true),
+    ("menu.border", false),
+    ("menu.particles", false),
+    // Set once the VIX-PC look has been applied over older saved settings.
+    ("menu.styled", false),
     ("menu.hints", true),
     ("menu.footer", true),
 ];
@@ -1558,6 +1565,7 @@ pub fn install_default() {
             .with(Entry::Submenu("Player"))
             .with(Entry::Submenu("Vehicles"))
             .with(Entry::Submenu("Weapons"))
+            .with(Entry::Submenu("Mayhem"))
             .with(Entry::Submenu("World"))
             .with(Entry::Submenu("Wardrobe"))
             .with(Entry::Submenu("Spawners"))
@@ -1738,6 +1746,7 @@ pub fn install_default() {
             .with(Entry::Toggle("player.fly"))
             .with(Entry::Choice("player.noclip.speed"))
             .with(Entry::Action("extras.chaos.teleport"))
+            .with(Entry::Action("extras.tp.forward"))
             .with(Entry::Action("extras.launch.me"))
             .with(Entry::Toggle("extras.invisible"))
             .with(Entry::Action("extras.heal"))
@@ -1775,12 +1784,47 @@ pub fn install_default() {
             Entry::Action("weapons.give.collection"),
         ],
     );
-    // Upstream's Chaos page was never linked; it goes under World with Weather.
-    if let Some(world) = menu.pages.iter_mut().find(|p| p.name == "World") {
-        world.entries.push(Entry::Submenu("Chaos"));
+    // Mayhem: everything that acts on the people and cars around the player, the radius
+    // first; the timed Chaos effects (upstream's, never linked) inside it.
+    menu.add_page(
+        Page::new("Mayhem")
+            .with(Entry::Choice("extras.radius"))
+            .with(Entry::Action("extras.pop.heads"))
+            .with(Entry::Action("extras.peds.kill"))
+            .with(Entry::Action("extras.explode.peds"))
+            .with(Entry::Action("extras.peds.rain"))
+            .with(Entry::Action("extras.peds.bring"))
+            .with(Entry::Action("extras.cars.explode"))
+            .with(Entry::Action("extras.cars.launch"))
+            .with(Entry::Action("extras.cars.rain"))
+            .with(Entry::Action("extras.explode.ahead"))
+            .with(Entry::Submenu("Chaos"))
+            .with(Entry::Readout("extras.status")),
+    );
+    // World keeps weather, time and game speed; clear area and sweep are off (they crashed).
+    for page in menu.pages.iter_mut() {
+        if page.name == "World" {
+            page.entries.retain(|e| {
+                !matches!(
+                    e,
+                    Entry::Action(
+                        "extras.area.clear"
+                            | "extras.explode.ahead"
+                            | "extras.pop.heads"
+                            | "extras.peds.kill"
+                            | "extras.cars.launch"
+                            | "extras.cars.explode"
+                            | "extras.launch.me"
+                            | "extras.explode.peds"
+                    ) | Entry::Choice("extras.radius")
+                )
+            });
+        }
+        if page.name == "Chaos" {
+            page.entries.retain(|e| *e != Entry::Action("extras.chaos.sweep"));
+        }
     }
-    promote(&mut menu, "World", &[Entry::Action("extras.pop.heads"), Entry::Action("extras.explode.peds"), Entry::Action("extras.peds.kill"), Entry::Action("extras.cars.launch"), Entry::Action("extras.cars.explode"), Entry::Choice("extras.radius"), Entry::Submenu("Weather"), Entry::Submenu("Chaos")]);
-    menu.set_options(
+    promote(&mut menu, "World", &[Entry::Submenu("Weather")]);    menu.set_options(
         "player.noclip.speed",
         &["5", "10", "20", "35", "50", "100", "500", "1000"],
     );
@@ -1801,6 +1845,15 @@ pub fn install_default() {
     }
     ensure_dirs();
     menu.load();
+    // Saved settings from before the VIX-PC look keep the old gradients and sparkles:
+    // switch them to the clean look once; later choices are kept.
+    if !menu.toggle("menu.styled") {
+        menu.set_choice("menu.theme", "vix");
+        menu.set_choice("menu.opacity", "solid");
+        menu.set_toggle("menu.border", false);
+        menu.set_toggle("menu.particles", false);
+        menu.set_toggle("menu.styled", true);
+    }
     for name in START_OFF {
         menu.set_toggle(name, false);
     }

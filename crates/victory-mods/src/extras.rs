@@ -76,6 +76,10 @@ enum Request {
     LaunchCars(f32),
     ExplodeCars(f32),
     KillPeds(f32),
+    TeleportForward,
+    RainPeople(f32),
+    BringPeople(f32),
+    CarRain(f32),
     Timed(Timed),
     RandomWeather,
     TeleportWaypoint,
@@ -247,6 +251,14 @@ pub fn tick() {
         } else if menu.take_action("extras.explode.ahead") || menu.take_action("extras.chaos.strike")
         {
             request = Some(Request::ExplodeAhead);
+        } else if menu.take_action("extras.tp.forward") {
+            request = Some(Request::TeleportForward);
+        } else if menu.take_action("extras.peds.rain") {
+            request = Some(Request::RainPeople(radius_choice(&menu)));
+        } else if menu.take_action("extras.peds.bring") {
+            request = Some(Request::BringPeople(radius_choice(&menu)));
+        } else if menu.take_action("extras.cars.rain") {
+            request = Some(Request::CarRain(radius_choice(&menu)));
         } else if menu.take_action("extras.launch.me") {
             request = Some(Request::LaunchMe);
         } else if menu.take_action("extras.cars.launch") {
@@ -410,6 +422,10 @@ fn run(image: usize, request: Request) -> String {
         Request::LaunchCars(radius) => launch_cars(image, radius),
         Request::ExplodeCars(radius) => explode_cars(image, radius),
         Request::KillPeds(radius) => kill_peds(image, radius),
+        Request::TeleportForward => teleport_forward(image),
+        Request::RainPeople(radius) => rain_people(image, radius),
+        Request::BringPeople(radius) => bring_people(image, radius),
+        Request::CarRain(radius) => car_rain(image, radius),
         Request::Timed(kind) => start_timed(kind),
         Request::RandomWeather => {
             invoke_slots(image, SET_RANDOM_WEATHER_RVA, &mut [], 0);
@@ -521,15 +537,96 @@ fn clear_area(image: usize, radius: f32) -> String {
 /// `ADD_EXPLOSION` call as "Explosion ahead".
 /// Pops the heads of the people around the player (`EXPLODE_PED_HEAD`, bound by id; up to 24
 /// within the World page's radius). Does nothing when that native was not found.
-/// Throws the player (or the player's vehicle) straight up at 35 m/s.
+/// Throws the player up: on foot, lifted 40 m to fall (a velocity push was undone by the
+/// walk animation at once); in a vehicle, the vehicle sent up at 35 m/s.
 fn launch_me(image: usize) -> String {
-    let Some(target) = player_vehicle_guid(image).or_else(|| player_ped_ref(image)) else {
+    if let Some(car) = player_vehicle_guid(image) {
+        crate::pedpool::set_velocity(image, car, [0.0, 0.0, 35.0]);
+        return "launch: up you go".to_owned();
+    }
+    let Some(me) = player_ped_ref(image) else {
         return "launch: no player yet".to_owned();
     };
-    crate::pedpool::set_velocity(image, target, [0.0, 0.0, 35.0]);
-    "launch: up you go".to_owned()
+    let Some(at) = entity_coords_native(image, me) else {
+        return "launch: no position".to_owned();
+    };
+    warp_entity_ref_no_offset(image, me, [at[0], at[1], at[2] + 40.0]);
+    "launch: 40 m up (god mode helps the landing)".to_owned()
 }
 
+/// Moves the player (or the player's vehicle) 10 m ahead.
+fn teleport_forward(image: usize) -> String {
+    let Some(me) = player_vehicle_guid(image).or_else(|| player_ped_ref(image)) else {
+        return "teleport: no player yet".to_owned();
+    };
+    let Some(at) = entity_coords_native(image, me) else {
+        return "teleport: no position".to_owned();
+    };
+    let mut args = [me[0], me[1]];
+    let forward = invoke_slots(image, GET_ENTITY_FORWARD_RVA, &mut args, 2);
+    let fx = f32::from_bits(forward[0] as u32);
+    let fy = f32::from_bits((forward[0] >> 32) as u32);
+    let len = (fx * fx + fy * fy).sqrt();
+    if !(len > 0.01) {
+        return "teleport: no heading".to_owned();
+    }
+    warp_entity_ref_no_offset(image, me, [at[0] + fx / len * 10.0, at[1] + fy / len * 10.0, at[2]]);
+    "teleport: 10 m ahead".to_owned()
+}
+
+/// The people around the player as references with their positions (up to `max`).
+fn people_near(image: usize, radius: f32, max: usize) -> Vec<([u64; 2], [f32; 3])> {
+    crate::pedpool::nearby_peds(image, radius, max)
+        .into_iter()
+        .filter_map(|ped| {
+            let guid = crate::pedpool::guid_of(image, ped)?;
+            Some((guid, entity_coords_native(image, guid)?))
+        })
+        .collect()
+}
+
+/// Lifts the people around the player 40 m into the air, to fall.
+fn rain_people(image: usize, radius: f32) -> String {
+    let people = people_near(image, radius, 24);
+    for (guid, at) in &people {
+        warp_entity_ref_no_offset(image, *guid, [at[0], at[1], at[2] + 40.0]);
+    }
+    format!("rain people: {} within {radius:.0} m", people.len())
+}
+
+/// Brings the people around the player into a ring 3 m around the player.
+fn bring_people(image: usize, radius: f32) -> String {
+    let Some(me) = player_ped_ref(image) else {
+        return "bring: no player yet".to_owned();
+    };
+    let Some(center) = entity_coords_native(image, me) else {
+        return "bring: no position".to_owned();
+    };
+    let people = people_near(image, radius, 16);
+    let n = people.len().max(1) as f32;
+    for (i, (guid, _)) in people.iter().enumerate() {
+        let a = i as f32 / n * std::f32::consts::TAU;
+        warp_entity_ref_no_offset(image, *guid, [center[0] + a.cos() * 3.0, center[1] + a.sin() * 3.0, center[2]]);
+    }
+    format!("bring: {} people to you", people.len())
+}
+
+/// Drops the vehicles around the player from 25 m up, in a ring 8 m around the player.
+fn car_rain(image: usize, radius: f32) -> String {
+    let Some(me) = player_ped_ref(image) else {
+        return "car rain: no player yet".to_owned();
+    };
+    let Some(center) = entity_coords_native(image, me) else {
+        return "car rain: no position".to_owned();
+    };
+    let cars = crate::pedpool::nearby_vehicle_targets(image, radius, 12);
+    let n = cars.len().max(1) as f32;
+    for (i, (guid, _)) in cars.iter().enumerate() {
+        let a = i as f32 / n * std::f32::consts::TAU;
+        warp_entity_ref_no_offset(image, *guid, [center[0] + a.cos() * 8.0, center[1] + a.sin() * 8.0, center[2] + 25.0]);
+    }
+    format!("car rain: {} cars", cars.len())
+}
 /// Sends the vehicles around the player flying (up to 12 within the radius).
 fn launch_cars(image: usize, radius: f32) -> String {
     let cars = crate::pedpool::nearby_vehicle_targets(image, radius, 12);

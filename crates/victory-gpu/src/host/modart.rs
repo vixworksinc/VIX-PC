@@ -61,10 +61,21 @@ fn lift(rgb: [u8; 3], amount: f32) -> [u8; 3] {
 pub(super) fn palette() -> Palette {
     let m = menu::global();
     let pick = |name: &str, fallback: &str| named(m.choice(name).unwrap_or(fallback));
-    let theme = m.choice("menu.theme").unwrap_or("sunset");
+    let theme = m.choice("menu.theme").unwrap_or("vix");
     let (sel, rule, ink, text, header, readout, footer, value, note) = match theme {
-        "vice" => (
-            ([255, 60, 170], [255, 130, 220]),
+        // VIX-PC: graphite and one cool accent; solid fills, no gradients (both ends alike).
+        "vix" => (
+            ([0, 172, 255], [0, 172, 255]),
+            ([0, 172, 255], [0, 172, 255]),
+            [13, 14, 17],
+            [226, 229, 235],
+            [138, 146, 160],
+            [150, 196, 232],
+            [120, 128, 142],
+            [120, 196, 255],
+            [118, 126, 140],
+        ),
+        "vice" => (            ([255, 60, 170], [255, 130, 220]),
             (CYAN, PINK),
             INK,
             [236, 226, 245],
@@ -367,7 +378,8 @@ pub(super) fn rasterise_chrome(
     if lay.header_h > 0 {
         // The band: the rule's two colours, dimmed toward the backdrop.
         let (a, b) = pal.rule;
-        fill_gradient(&mut px, w, h, 0, 0, panel_w, lay.header_h, blend(a, pal.ink, 0.35), blend(b, pal.ink, 0.35), 0.95);
+        let (a, b) = if menu::choice("menu.theme") == Some("vix") { (pal.strip, pal.strip) } else { (blend(a, pal.ink, 0.35), blend(b, pal.ink, 0.35)) };
+        fill_gradient(&mut px, w, h, 0, 0, panel_w, lay.header_h, a, b, 0.95);
     }
     fill_gradient(&mut px, w, h, 0, lay.header_h, panel_w, 2 * lay.scale as i32, pal.rule.0, pal.rule.1, 0.95);
     let rows = wrap(lines, lay.columns);

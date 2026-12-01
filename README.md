@@ -93,10 +93,11 @@ too.
 
 | Page | What's in it |
 |---|---|
-| **Player** | god mode, fly (no-clip), teleport to your map marker, invisible, heal, wanted level, fast run |
+| **Player** | god mode, fly (no-clip), teleport to your map marker or 10 m ahead, launch me, invisible, heal, wanted level, fast run |
 | **Vehicles** | bring the nearest vehicle, enter, add a random passenger, repair, flip, boost, spawn vehicles (aircraft spawn in the air with you in them) |
 | **Weapons** | full loadout, infinite clip, refills, loadouts |
-| **World** | pop heads nearby, blow up nearby people, weather, time, game speed, timed chaos effects |
+| **Mayhem** | everything around you, within a radius you pick: pop heads, kill, blow up people or cars, rain people, bring everyone to you, launch cars, car rain, timed chaos effects |
+| **World** | weather, time, game speed |
 | **Wardrobe** | outfits, strip (you or everyone nearby), character models |
 | **Spawners** | bodyguards (armed, follow you and fight), clones, people and props |
 | **Emotes**, **Money**, **Menu Settings** | animations, money, and the menu's own look, size and profiles |
