@@ -81,6 +81,7 @@ enum Request {
     SaveModel,
     SpawnSaved,
     Squad,
+    GangWar,
     LaunchMe,
     LaunchCars(f32),
     ExplodeCars(f32),
@@ -276,6 +277,8 @@ pub fn tick() {
             request = Some(Request::ExplodeCars(radius_choice(&menu)));
         } else if menu.take_action("extras.peds.kill") {
             request = Some(Request::KillPeds(radius_choice(&menu)));
+        } else if menu.take_action("extras.gangwar") {
+            request = Some(Request::GangWar);
         } else if menu.take_action("spawner.squad") {
             request = Some(Request::Squad);
         } else if menu.take_action("extras.model.save") {
@@ -397,11 +400,49 @@ fn squad_tick(image: usize) {
     }
 }
 
+/// Enemies still to spawn for a gang war (`extras.gangwar`), one each time the spawner is free.
+static GANG_LEFT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn gang_tick(image: usize) {
+    use std::sync::atomic::Ordering::{AcqRel, Acquire};
+    if GANG_LEFT.load(Acquire) == 0 || SQUAD_LEFT.load(Acquire) > 0 || crate::scriptvm::spawn_busy() {
+        return;
+    }
+    if GANG_LEFT.fetch_update(AcqRel, Acquire, |n| n.checked_sub(1)).is_err() {
+        return;
+    }
+    // The saved model if there is one, else a random person's from around the player.
+    let saved = std::fs::read_to_string(saved_model_path())
+        .ok()
+        .and_then(|s| u64::from_str_radix(s.trim().trim_start_matches("0x").trim_start_matches("0X"), 16).ok())
+        .filter(|k| *k != 0);
+    let key = saved.or_else(|| {
+        let keys: Vec<u64> = crate::pedpool::nearby_peds(image, 150.0, 32)
+            .into_iter()
+            .filter_map(|e| crate::pedpool::entity_model_key(image, e))
+            .collect();
+        let pick = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() as usize);
+        (!keys.is_empty()).then(|| keys[pick % keys.len()])
+    });
+    let Some(key) = key else {
+        crate::scan::log("gang war: no model to spawn (save one, or stand near people)");
+        GANG_LEFT.store(0, std::sync::atomic::Ordering::Release);
+        return;
+    };
+    let Some((pos, heading)) = crate::pedpool::player_spawn_pose(image, 15.0) else {
+        return;
+    };
+    crate::scriptvm::hostile_next_ped();
+    let line = crate::scriptvm::start_spawn(image, crate::scriptvm::SpawnKind::Ped, format!("enemy {key:#018X}"), key, pos, heading);
+    crate::scan::log(&format!("gang war: {line}"));
+}
 pub fn script_thread_tick(image: usize) {
     if image == 0 {
         return;
     }
-    squad_tick(image);    if PENDING_FLAG.swap(false, Ordering::AcqRel) {
+    squad_tick(image);
+    gang_tick(image);
+    if PENDING_FLAG.swap(false, Ordering::AcqRel) {
         let request = match PENDING.lock() {
             Ok(mut slot) => slot.take(),
             Err(_) => None,
@@ -471,6 +512,11 @@ fn run(image: usize, request: Request) -> String {
         Request::HopCar => hop_car(image),
         Request::SaveModel => save_nearest_model(image),
         Request::SpawnSaved => spawn_saved_model(image),
+        Request::GangWar => {
+            SQUAD_LEFT.store(3, std::sync::atomic::Ordering::Release);
+            GANG_LEFT.store(4, std::sync::atomic::Ordering::Release);
+            "gang war: your squad of 3, then 4 enemies 15 m ahead".to_owned()
+        }
         Request::Squad => {
             SQUAD_LEFT.store(3, std::sync::atomic::Ordering::Release);
             "bodyguard squad: 3 on the way".to_owned()

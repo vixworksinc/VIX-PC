@@ -96,7 +96,7 @@ too.
 | **Player** | god mode, fly (no-clip), teleport to your map marker or 10 m ahead, launch your vehicle, invisible, heal, wanted level, fast run |
 | **Vehicles** | bring the nearest vehicle, enter, add a random passenger, repair (yours or every car nearby), hop, flip, boost, spawn vehicles (aircraft spawn in the air with you in them) |
 | **Weapons** | full loadout, infinite clip, refills, loadouts |
-| **Mayhem** | everything around you, within a radius you pick: pop heads, kill, blow up people or cars, bring everyone to you, launch cars, car rain, explosion ring, hide or show people, timed chaos effects |
+| **Mayhem** | gang war (your bodyguard squad against 4 armed enemies), and everything around you, within a radius you pick: pop heads, kill, blow up people or cars, bring everyone to you, launch cars, car rain, explosion ring, hide or show people, timed chaos effects |
 | **World** | weather, time, game speed |
 | **Wardrobe** | outfits, strip (you or everyone nearby), character models |
 | **Spawners** | save the model of any person or animal near you (an alligator in the swamp) and spawn it anywhere, bodyguards (armed, follow you and fight), clones, people and props |

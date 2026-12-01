@@ -1305,6 +1305,13 @@ fn attempt_dispatch(image: usize, thread: usize, active: &mut ActiveSpawn, now: 
 /// Peds still to be armed as they are made (`spawner.guards`, `arm_next_ped`).
 static ARM_NEXT_PEDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// The next ped this spawner makes is an armed enemy that attacks the player (`gang war`).
+static HOSTILE_NEXT_PED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn hostile_next_ped() {
+    HOSTILE_NEXT_PED.store(true, Ordering::Release);
+}
+
 /// The next ped this spawner makes is seated in the player's vehicle.
 static SEAT_NEXT_PED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -1356,6 +1363,24 @@ fn finish_spawn(image: usize, active: &mut ActiveSpawn, made: [u64; 2]) -> Strin
     {
         *slot = Some(made);
     }
+    // An enemy (gang war): armed, then told to fight the player (TASK_COMBAT_PED, bound by
+    // id); the player's bodyguards answer it.
+    let msg = if matches!(active.kind, SpawnKind::Ped) && HOSTILE_NEXT_PED.swap(false, Ordering::AcqRel) {
+        let loadout = crate::weapons::arm_ped(image, made);
+        let fights = match crate::pedpool::player_ped_ref(image) {
+            Some(me) if crate::natives::is_bound("TASK_COMBAT_PED") => crate::natives::call(
+                image,
+                "TASK_COMBAT_PED",
+                &mut [made[0], made[1], me[0], me[1], 0, 0, 0, 0],
+                0,
+            )
+            .is_some(),
+            _ => false,
+        };
+        format!("{msg}, enemy armed with {loadout}{}", if fights { ", attacking you" } else { " (combat function not found)" })
+    } else {
+        msg
+    };
     // A random passenger (`vehicle.passenger`): the ped just made sits in the player's vehicle.
     let msg = if matches!(active.kind, SpawnKind::Ped) && SEAT_NEXT_PED.swap(false, Ordering::AcqRel) {
         match crate::pedpool::seat_in_player_vehicle(image, made) {

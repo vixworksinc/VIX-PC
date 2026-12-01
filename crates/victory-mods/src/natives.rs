@@ -155,6 +155,7 @@ const BY_ID: &[(&str, u64)] = &[
     ("GET_PED_GROUP_INDEX", 0x4B18_598A_0E9D_1ECC),
     ("SET_PED_AS_GROUP_MEMBER", 0x9A24_CE4A_60CB_7F01),
     ("SET_PED_COMBAT_ABILITY", 0xC94D_0257_389D_D3F2),
+    ("TASK_COMBAT_PED", 0xF845_3B7B_0E99_1B7B),
 ];
 
 /// The image's executable sections, as (start, end) addresses.
