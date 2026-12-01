@@ -72,6 +72,10 @@ enum Request {
     ExplodeAhead,
     ExplodePeds(f32),
     PopHeads(f32),
+    LaunchMe,
+    LaunchCars(f32),
+    ExplodeCars(f32),
+    KillPeds(f32),
     Timed(Timed),
     RandomWeather,
     TeleportWaypoint,
@@ -142,6 +146,10 @@ pub fn install(menu: &mut menu::Menu) {
             .with(Entry::Action("extras.area.clear"))
             .with(Entry::Action("extras.explode.ahead"))
             .with(Entry::Action("extras.pop.heads"))
+            .with(Entry::Action("extras.peds.kill"))
+            .with(Entry::Action("extras.cars.launch"))
+            .with(Entry::Action("extras.cars.explode"))
+            .with(Entry::Action("extras.launch.me"))
             .with(Entry::Action("extras.explode.peds"))
             .with(Entry::Submenu("Weather"))
             .with(Entry::Note("slow motion re-applies the chosen speed while switched on")),
@@ -239,6 +247,14 @@ pub fn tick() {
         } else if menu.take_action("extras.explode.ahead") || menu.take_action("extras.chaos.strike")
         {
             request = Some(Request::ExplodeAhead);
+        } else if menu.take_action("extras.launch.me") {
+            request = Some(Request::LaunchMe);
+        } else if menu.take_action("extras.cars.launch") {
+            request = Some(Request::LaunchCars(radius_choice(&menu)));
+        } else if menu.take_action("extras.cars.explode") {
+            request = Some(Request::ExplodeCars(radius_choice(&menu)));
+        } else if menu.take_action("extras.peds.kill") {
+            request = Some(Request::KillPeds(radius_choice(&menu)));
         } else if menu.take_action("extras.pop.heads") {
             request = Some(Request::PopHeads(radius_choice(&menu)));
         } else if menu.take_action("extras.explode.peds") {
@@ -390,6 +406,10 @@ fn run(image: usize, request: Request) -> String {
         Request::ExplodeAhead => explode_ahead(image),
         Request::ExplodePeds(radius) => explode_peds(image, radius),
         Request::PopHeads(radius) => pop_heads(image, radius),
+        Request::LaunchMe => launch_me(image),
+        Request::LaunchCars(radius) => launch_cars(image, radius),
+        Request::ExplodeCars(radius) => explode_cars(image, radius),
+        Request::KillPeds(radius) => kill_peds(image, radius),
         Request::Timed(kind) => start_timed(kind),
         Request::RandomWeather => {
             invoke_slots(image, SET_RANDOM_WEATHER_RVA, &mut [], 0);
@@ -496,6 +516,56 @@ fn clear_area(image: usize, radius: f32) -> String {
 /// `ADD_EXPLOSION` call as "Explosion ahead".
 /// Pops the heads of the people around the player (`EXPLODE_PED_HEAD`, bound by id; up to 24
 /// within the World page's radius). Does nothing when that native was not found.
+/// Throws the player (or the player's vehicle) straight up at 35 m/s.
+fn launch_me(image: usize) -> String {
+    let Some(target) = player_vehicle_guid(image).or_else(|| player_ped_ref(image)) else {
+        return "launch: no player yet".to_owned();
+    };
+    crate::pedpool::set_velocity(image, target, [0.0, 0.0, 35.0]);
+    "launch: up you go".to_owned()
+}
+
+/// Sends the vehicles around the player flying (up to 12 within the radius).
+fn launch_cars(image: usize, radius: f32) -> String {
+    let cars = crate::pedpool::nearby_vehicle_targets(image, radius, 12);
+    for (guid, _) in &cars {
+        crate::pedpool::set_velocity(image, *guid, [0.0, 0.0, 25.0]);
+    }
+    format!("launch cars: {} within {radius:.0} m", cars.len())
+}
+
+/// An explosion on each vehicle around the player (up to 12 within the radius).
+fn explode_cars(image: usize, radius: f32) -> String {
+    let cars = crate::pedpool::nearby_vehicle_targets(image, radius, 12);
+    for (_, at) in &cars {
+        let mut args = [
+            crate::scriptvm::pack_xy(at[0], at[1]),
+            at[2].to_bits() as u64,
+            0,
+            1.0f32.to_bits() as u64,
+            1,
+            0,
+            1.0f32.to_bits() as u64,
+        ];
+        invoke_slots(image, ADD_EXPLOSION_RVA, &mut args, 0);
+    }
+    format!("blow up cars: {} within {radius:.0} m", cars.len())
+}
+
+/// Health to zero for the people around the player (up to 24 within the radius).
+fn kill_peds(image: usize, radius: f32) -> String {
+    let mut killed = 0;
+    for ped in crate::pedpool::nearby_peds(image, radius, 24) {
+        let Some(guid) = crate::pedpool::guid_of(image, ped) else {
+            continue;
+        };
+        let mut args = [guid[0], guid[1], 0, 0, 0, 0, 0];
+        invoke_slots(image, SET_ENTITY_HEALTH_RVA, &mut args, 0);
+        killed += 1;
+    }
+    format!("kill nearby: {killed} within {radius:.0} m")
+}
+
 fn pop_heads(image: usize, radius: f32) -> String {
     if !crate::natives::is_bound("EXPLODE_PED_HEAD") {
         return "pop heads: EXPLODE_PED_HEAD was not found in this build (scan.log says why)".to_owned();

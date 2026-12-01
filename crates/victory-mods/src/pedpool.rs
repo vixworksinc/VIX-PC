@@ -2877,6 +2877,26 @@ pub(crate) fn make_bodyguard(image: usize, guard: [u64; 2]) -> String {
     "following you".to_owned()
 }
 
+/// The nearest vehicles within `radius` metres (not the player's own), at most `max`, as
+/// (reference, position). References are made only for these few: making one for every
+/// vehicle in the pool exhausted the game's reference pool (see `nearby_vehicle_hits`).
+pub(crate) fn nearby_vehicle_targets(image: usize, radius: f32, max: usize) -> Vec<([u64; 2], [f32; 3])> {
+    let mut hits: Vec<VehicleHit> = nearby_vehicle_hits(image).into_iter().filter(|h| h.distance <= radius).collect();
+    hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+    let mine = player_vehicle_guid(image);
+    hits.into_iter()
+        .take(max + 1)
+        .filter_map(|h| Some((guid_of(image, h.entity)?, entity_world_pos_raw(image, h.entity)?)))
+        .filter(|(guid, _)| Some(*guid) != mine)
+        .take(max)
+        .collect()
+}
+
+/// `SET_ENTITY_VELOCITY` on a reference, for the menu's launch actions.
+pub(crate) fn set_velocity(image: usize, guid: [u64; 2], vel: [f32; 3]) {
+    set_entity_velocity_ref(image, guid, vel);
+}
+
 /// The live peds within `radius` metres of the player, not the player, nearest first, at most
 /// `max`: their pool entries, for the menu's strip-nearby action.
 pub(crate) fn nearby_peds(image: usize, radius: f32, max: usize) -> Vec<usize> {

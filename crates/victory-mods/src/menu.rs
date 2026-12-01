@@ -1187,6 +1187,10 @@ fn label(entry: &Entry) -> String {
         "extras.explode.ahead" => "Explosion ahead",
         "extras.explode.peds" => "Blow up nearby peds",
         "extras.pop.heads" => "Pop heads nearby",
+        "extras.peds.kill" => "Kill everyone nearby",
+        "extras.cars.launch" => "Launch nearby cars",
+        "extras.cars.explode" => "Blow up nearby cars",
+        "extras.launch.me" => "Launch me",
         "extras.chaos.heal" => "Full heal",
         "extras.chaos.god" => "God mode (30 s)",
         "extras.chaos.invisible" => "Invisible (20 s)",
@@ -1734,6 +1738,7 @@ pub fn install_default() {
             .with(Entry::Toggle("player.fly"))
             .with(Entry::Choice("player.noclip.speed"))
             .with(Entry::Action("extras.chaos.teleport"))
+            .with(Entry::Action("extras.launch.me"))
             .with(Entry::Toggle("extras.invisible"))
             .with(Entry::Action("extras.heal"))
             .with(Entry::Toggle("extras.autoheal"))
@@ -1774,7 +1779,7 @@ pub fn install_default() {
     if let Some(world) = menu.pages.iter_mut().find(|p| p.name == "World") {
         world.entries.push(Entry::Submenu("Chaos"));
     }
-    promote(&mut menu, "World", &[Entry::Action("extras.pop.heads"), Entry::Action("extras.explode.peds"), Entry::Choice("extras.radius"), Entry::Submenu("Weather"), Entry::Submenu("Chaos")]);
+    promote(&mut menu, "World", &[Entry::Action("extras.pop.heads"), Entry::Action("extras.explode.peds"), Entry::Action("extras.peds.kill"), Entry::Action("extras.cars.launch"), Entry::Action("extras.cars.explode"), Entry::Choice("extras.radius"), Entry::Submenu("Weather"), Entry::Submenu("Chaos")]);
     menu.set_options(
         "player.noclip.speed",
         &["5", "10", "20", "35", "50", "100", "500", "1000"],
