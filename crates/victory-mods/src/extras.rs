@@ -82,6 +82,7 @@ enum Request {
     SpawnSaved,
     Squad,
     GangWar,
+    Convoy,
     LaunchMe,
     LaunchCars(f32),
     ExplodeCars(f32),
@@ -277,6 +278,8 @@ pub fn tick() {
             request = Some(Request::ExplodeCars(radius_choice(&menu)));
         } else if menu.take_action("extras.peds.kill") {
             request = Some(Request::KillPeds(radius_choice(&menu)));
+        } else if menu.take_action("extras.convoy") {
+            request = Some(Request::Convoy);
         } else if menu.take_action("extras.gangwar") {
             request = Some(Request::GangWar);
         } else if menu.take_action("spawner.squad") {
@@ -436,12 +439,45 @@ fn gang_tick(image: usize) {
     let line = crate::scriptvm::start_spawn(image, crate::scriptvm::SpawnKind::Ped, format!("enemy {key:#018X}"), key, pos, heading);
     crate::scan::log(&format!("gang war: {line}"));
 }
+/// Escort convoy steps left: 4, 2 make a car behind the player; 3, 1 make its driver.
+static CONVOY_STEP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn convoy_tick(image: usize) {
+    use std::sync::atomic::Ordering::{AcqRel, Acquire, Release};
+    let step = CONVOY_STEP.load(Acquire);
+    if step == 0 || SQUAD_LEFT.load(Acquire) > 0 || GANG_LEFT.load(Acquire) > 0 || crate::scriptvm::spawn_busy() {
+        return;
+    }
+    if CONVOY_STEP.fetch_update(AcqRel, Acquire, |n| n.checked_sub(1)).is_err() {
+        return;
+    }
+    if step % 2 == 0 {
+        // A copy of the player's vehicle, 10 m (then 18 m) behind.
+        let key = player_vehicle_guid(image).and_then(|v| crate::pedpool::entity_model_key_ref(image, v));
+        let behind = if step == 4 { -10.0 } else { -18.0 };
+        let (Some(key), Some((pos, heading))) = (key, crate::pedpool::player_spawn_pose(image, behind)) else {
+            CONVOY_STEP.store(0, Release);
+            crate::scan::log("convoy: stopped (no vehicle of the player's to copy)");
+            return;
+        };
+        crate::scriptvm::convoy_car_next();
+        let line = crate::scriptvm::start_spawn(image, crate::scriptvm::SpawnKind::Vehicle { auto_enter: false }, format!("convoy car {key:#018X}"), key, pos, heading);
+        crate::scan::log(&format!("convoy: {line}"));
+    } else if crate::scriptvm::convoy_has_car() {
+        crate::scriptvm::convoy_driver_next();
+        let line = crate::pedpool::spawn_player_clone(image);
+        crate::scan::log(&format!("convoy: driver {line}"));
+    } else {
+        crate::scan::log("convoy: its car was not made; no driver");
+    }
+}
 pub fn script_thread_tick(image: usize) {
     if image == 0 {
         return;
     }
     squad_tick(image);
     gang_tick(image);
+    convoy_tick(image);
     if PENDING_FLAG.swap(false, Ordering::AcqRel) {
         let request = match PENDING.lock() {
             Ok(mut slot) => slot.take(),
@@ -512,6 +548,14 @@ fn run(image: usize, request: Request) -> String {
         Request::HopCar => hop_car(image),
         Request::SaveModel => save_nearest_model(image),
         Request::SpawnSaved => spawn_saved_model(image),
+        Request::Convoy => {
+            if player_vehicle_guid(image).is_none() {
+                "convoy: get in a vehicle first".to_owned()
+            } else {
+                CONVOY_STEP.store(4, std::sync::atomic::Ordering::Release);
+                "convoy: 2 cars with drivers on the way".to_owned()
+            }
+        }
         Request::GangWar => {
             SQUAD_LEFT.store(3, std::sync::atomic::Ordering::Release);
             GANG_LEFT.store(4, std::sync::atomic::Ordering::Release);

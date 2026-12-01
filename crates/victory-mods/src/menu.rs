@@ -1118,6 +1118,7 @@ fn label(entry: &Entry) -> String {
         "spawner.guard" => "Spawn bodyguard",
         "spawner.squad" => "Spawn bodyguard squad (3)",
         "extras.gangwar" => "Gang war",
+        "extras.convoy" => "Escort convoy (2 cars)",
         "spawner.clone_player" => "Clone player ped",
         "spawner.copy_ped" => "Spawn copy of nearest ped",
         "spawner.copy_vehicle" => "Spawn copy of nearest car",
@@ -1848,6 +1849,7 @@ pub fn install_default() {
     if let Some(page) = menu.pages.iter_mut().find(|p| p.name == "Vehicles") {
         let at = page.entries.iter().position(|e| *e == Entry::Action("vehicle.repair")).map_or(page.entries.len(), |i| i + 1);
         page.entries.insert(at, Entry::Action("extras.car.hop"));
+        page.entries.insert(0, Entry::Action("extras.convoy"));
         page.entries.insert(at, Entry::Action("extras.cars.repairall"));
     }
     // Save any person or animal near you (an alligator in the swamp), spawn it anywhere.

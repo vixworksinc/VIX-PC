@@ -2927,6 +2927,11 @@ pub(crate) fn nearby_peds(image: usize, radius: f32, max: usize) -> Vec<usize> {
     found.into_iter().take(max).map(|(_, e)| e).collect()
 }
 
+/// Puts `ped` in `seat` of `vehicle` (-1 is the driver's seat).
+pub(crate) fn seat_ped_in(image: usize, ped: [u64; 2], vehicle: [u64; 2], seat: i32) {
+    let mut args = [ped[0], ped[1], vehicle[0], vehicle[1], seat as u32 as u64];
+    invoke_slots(image, SET_PED_INTO_VEHICLE_RVA, &mut args, 0);
+}
 /// Puts `ped` in the first free passenger seat of the player's vehicle (seats 0..=6), or
 /// the driver's seat if that is the only one free. The seat, or None when none is free.
 pub(crate) fn seat_in_player_vehicle(image: usize, ped: [u64; 2]) -> Option<i32> {
