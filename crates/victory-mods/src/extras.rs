@@ -495,6 +495,11 @@ fn knock_windows(image: usize) -> String {
 }
 
 fn clear_area(image: usize, radius: f32) -> String {
+    // Off: right after CLEAR_AREA the game stopped on its own assertion (ud2 at +0x21b9c40,
+    // 2026-12-01 08:07). Not called until its flags are understood.
+    if radius >= 0.0 {
+        return "clear area: off for now (it crashed the game)".to_owned();
+    }
     let Some(ped) = player_ped_ref(image) else {
         return "clear area: no player ped yet".to_owned();
     };
@@ -581,6 +586,9 @@ fn pop_heads(image: usize, radius: f32) -> String {
         h ^= h >> 11;
         h.wrapping_add(h << 15)
     };
+    // The weapon the player carries: a weapon id the game knows. The pump shotgun's hash
+    // (a name from older games) did nothing.
+    let weapon = crate::weapons::player_best_weapon(image).unwrap_or(weapon);
     let mut popped = 0;
     for ped in crate::pedpool::nearby_peds(image, radius, 24) {
         let Some(guid) = crate::pedpool::guid_of(image, ped) else {

@@ -505,6 +505,14 @@ pub(crate) fn arm_ped(image: usize, guid: [u64; 2]) -> String {
     entry.label.to_owned()
 }
 
+/// The weapon the player carries (`GET_BEST_PED_WEAPON`), for natives that credit a weapon.
+pub(crate) fn player_best_weapon(image: usize) -> Option<u32> {
+    let guid = inventory_ped_ref(image)?;
+    let mut args = [guid[0], guid[1], 0, 1];
+    let weapon = invoke_slots(image, GET_BEST_PED_WEAPON_RVA, &mut args, 1)[0] as u32;
+    (weapon != 0).then_some(weapon)
+}
+
 fn give_selected(image: usize, thread: usize) -> String {
     let Some(label) = menu::global().choice("weapons.collection") else {
         return "no loadout selected".to_owned();
