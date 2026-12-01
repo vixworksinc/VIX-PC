@@ -1813,8 +1813,6 @@ pub fn install_default() {
             .with(Entry::Choice("extras.radius"))
             .with(Entry::Choice("extras.boom.type"))
             .with(Entry::Choice("extras.boom.power"))
-            .with(Entry::Action("extras.headshots"))
-            .with(Entry::Action("extras.headshots.test"))
             .with(Entry::Action("extras.pop.heads"))
             .with(Entry::Action("extras.pop.cycle"))
             .with(Entry::Readout("extras.pop.weapon"))

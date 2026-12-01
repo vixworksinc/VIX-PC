@@ -1060,6 +1060,7 @@ fn next_pop_weapon(image: usize) -> String {
 /// with the Pop heads weapon, credited to the player (`SHOOT_SINGLE_BULLET_BETWEEN_COORDS`,
 /// bound by id). Gore in this game builds up from bullet hits on the head (a pistol popped a
 /// head after five), which a kill call such as EXPLODE_PED_HEAD never makes.
+#[allow(dead_code)]
 fn headshot_everyone(image: usize, radius: f32, test: bool) -> String {
     if !crate::natives::is_bound("SHOOT_SINGLE_BULLET_BETWEEN_COORDS") {
         return "headshots: the bullet function was not found in this build".to_owned();
