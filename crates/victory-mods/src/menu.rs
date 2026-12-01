@@ -27,7 +27,7 @@ pub const VERSION: &str = "1.0.0";
 const CONFIG_FORMAT: &str = "buns-menu-config";
 
 /// The title drawn in the panel's header band.
-pub const TITLE: &str = "VICE-TAY";
+pub const TITLE: &str = "VIX-PC";
 
 /// What an imported file actually changed.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]

@@ -2711,11 +2711,9 @@ pub fn vehicle_spawn(
     }
     // Aircraft are made in the air with you in the pilot's seat: planes 300 m up (and sent
     // forward at flying speed once made, `scriptvm::finish_spawn`), helicopters 120 m up.
-    let (pos, auto_enter) = match class {
-        "Planes" => ([pos[0], pos[1], pos[2] + 300.0], true),
-        "Helicopters" => ([pos[0], pos[1], pos[2] + 120.0], true),
-        _ => (pos, auto_enter),
-    };
+    // (Made on the ground, where the game accepts it, and lifted once made:
+    // `scriptvm::finish_spawn`. Made 300 m up, the game's task failed.)
+    let auto_enter = auto_enter || matches!(class, "Planes" | "Helicopters");
     crate::scriptvm::start_spawn(
         image,
         crate::scriptvm::SpawnKind::Vehicle { auto_enter },

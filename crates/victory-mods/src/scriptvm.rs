@@ -1322,6 +1322,19 @@ fn finish_spawn(image: usize, active: &mut ActiveSpawn, made: [u64; 2]) -> Strin
     active.task = 0;
     active.next_retry_ms = 0;
 
+    // Aircraft are made on the ground (the game refused them in the air) and lifted here,
+    // before the player is seated: planes 300 m up, helicopters 120 m.
+    let lift = if active.label.starts_with("Planes ") {
+        300.0
+    } else if active.label.starts_with("Helicopters ") {
+        120.0
+    } else {
+        0.0
+    };
+    if lift > 0.0 {
+        let p = active.pos;
+        crate::pedpool::warp_entity_ref_no_offset(image, made, [p[0], p[1], p[2] + lift]);
+    }
     let entered = matches!(active.kind, SpawnKind::Vehicle { auto_enter: true })
         && crate::pedpool::warp_player_into_vehicle_ref(image, made);
     // A plane made in the air flies off at 70 m/s instead of falling (`pedpool::vehicle_spawn`).

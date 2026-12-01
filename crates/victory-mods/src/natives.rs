@@ -210,24 +210,40 @@ fn find_by_id(image: usize, ranges: &[(usize, usize)], id: u64) -> Option<usize>
     const BACK: usize = 0x4000;
     let needle = id.to_le_bytes();
     let mut found: Vec<usize> = Vec::new();
+    let mut hits = 0usize;
     let mut buf = vec![0u8; CHUNK + 16];
     for &(start, end) in ranges {
         let mut at = start;
         while at < end {
             let len = (end - at).min(CHUNK + 16);
             if !crate::player::read_raw(at, &mut buf[..len]) {
-                at += CHUNK;
-                continue;
+                // One unreadable page fails the whole read (the emulator guards some): read
+                // it again in 64 KiB pieces, leaving zeros where a piece cannot be read.
+                const PIECE: usize = 64 << 10;
+                buf[..len].fill(0);
+                let mut p = 0;
+                while p < len {
+                    let n = (len - p).min(PIECE);
+                    if !crate::player::read_raw(at + p, &mut buf[p..p + n]) {
+                        UNREAD.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    p += n;
+                }
             }
             for k in 2..len.saturating_sub(8) {
                 if buf[k..k + 8] != needle || !(buf[k - 2] == 0x48 || buf[k - 2] == 0x49) || !(0xB8..=0xBF).contains(&buf[k - 1]) {
                     continue;
                 }
+                hits += 1;
                 let cold = at + k - 2;
-                let lo = cold.saturating_sub(BACK).max(start);
+                let mut lo = cold.saturating_sub(BACK).max(start);
                 let mut win = vec![0u8; cold + 2 - lo];
                 if !crate::player::read_raw(lo, &mut win) {
-                    continue;
+                    lo = cold.saturating_sub(0x800).max(start);
+                    win = vec![0u8; cold + 2 - lo];
+                    if !crate::player::read_raw(lo, &mut win) {
+                        continue;
+                    }
                 }
                 let cold_off = cold - lo;
                 for h in 1..cold_off {
@@ -243,8 +259,14 @@ fn find_by_id(image: usize, ranges: &[(usize, usize)], id: u64) -> Option<usize>
             at += CHUNK;
         }
     }
+    if found.len() != 1 {
+        crate::scan::log(&format!("natives: id {id:016X}: {hits} id match(es) in code, {} function(s) found", found.len()));
+    }
     (found.len() == 1).then(|| found[0])
 }
+
+/// Bytes of code the by-id search could not read (logged after it).
+static UNREAD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Looks up [`BY_ID`] and adds what is found to `map`.
 fn bind_by_id(image: usize, map: &mut HashMap<&'static str, usize>) {
@@ -269,8 +291,9 @@ fn bind_by_id(image: usize, map: &mut HashMap<&'static str, usize>) {
         }
     }
     crate::scan::log(&format!(
-        "natives: by-id lookup took {} ms over {} code range(s)",
+        "natives: by-id lookup took {} ms over {} code range(s), {} KB unreadable",
         began.elapsed().as_millis(),
-        ranges.len()
+        ranges.len(),
+        UNREAD.load(std::sync::atomic::Ordering::Relaxed) / 1024
     ));
 }
