@@ -73,6 +73,7 @@ enum Request {
     ExplodePeds(f32),
     PopHeads(f32),
     NextPopWeapon,
+    Headshots(f32),
     DropCars(f32),
     ExplosionRing,
     PeopleVisible(f32, bool),
@@ -302,6 +303,8 @@ pub fn tick() {
             request = Some(Request::HopCar);
         } else if menu.take_action("extras.cars.drop") {
             request = Some(Request::DropCars(radius_choice(&menu)));
+        } else if menu.take_action("extras.headshots") {
+            request = Some(Request::Headshots(radius_choice(&menu)));
         } else if menu.take_action("extras.pop.cycle") {
             request = Some(Request::NextPopWeapon);
         } else if menu.take_action("extras.pop.heads") {
@@ -645,6 +648,7 @@ fn run(image: usize, request: Request) -> String {
         Request::ExplodePeds(radius) => explode_peds(image, radius),
         Request::PopHeads(radius) => pop_heads(image, radius),
         Request::NextPopWeapon => next_pop_weapon(image),
+        Request::Headshots(radius) => headshot_everyone(image, radius),
         Request::DropCars(radius) => drop_cars_on_people(image, radius),
         Request::ExplosionRing => explosion_ring(image),
         Request::PeopleVisible(radius, on) => set_people_visible(image, radius, on),
@@ -1048,6 +1052,53 @@ fn next_pop_weapon(image: usize) -> String {
     format!("pop heads: {line}")
 }
 
+/// Fires real bullets into the heads of the people around the player: six each, from 0.3 m, silent and unseen,
+/// with the Pop heads weapon, credited to the player (`SHOOT_SINGLE_BULLET_BETWEEN_COORDS`,
+/// bound by id). Gore in this game builds up from bullet hits on the head (a pistol popped a
+/// head after five), which a kill call such as EXPLODE_PED_HEAD never makes.
+fn headshot_everyone(image: usize, radius: f32) -> String {
+    if !crate::natives::is_bound("SHOOT_SINGLE_BULLET_BETWEEN_COORDS") {
+        return "headshots: the bullet function was not found in this build".to_owned();
+    }
+    let Some(me) = player_ped_ref(image) else {
+        return "headshots: no player yet".to_owned();
+    };
+    let Some(mine) = entity_coords_native(image, me) else {
+        return "headshots: no position".to_owned();
+    };
+    let Some(weapon) = pop_weapon(image).map(|w| w.0).or_else(|| crate::weapons::player_best_weapon(image)) else {
+        return "headshots: carry a gun first".to_owned();
+    };
+    let people = people_near(image, radius, 12);
+    let mut fired = 0;
+    for (_, at) in &people {
+        let head = [at[0], at[1], at[2] + 0.65];
+        let (dx, dy) = (head[0] - mine[0], head[1] - mine[1]);
+        let len = (dx * dx + dy * dy).sqrt().max(0.01);
+        let from = [head[0] - dx / len * 0.3, head[1] - dy / len * 0.3, head[2]];
+        for _ in 0..6 {
+            let mut args = [
+                crate::scriptvm::pack_xy(from[0], from[1]),
+                from[2].to_bits() as u64,
+                crate::scriptvm::pack_xy(head[0], head[1]),
+                head[2].to_bits() as u64,
+                100,
+                1,
+                u64::from(weapon),
+                me[0],
+                me[1],
+                0,
+                (-1.0f32).to_bits() as u64,
+                1,
+            ];
+            if crate::natives::call(image, "SHOOT_SINGLE_BULLET_BETWEEN_COORDS", &mut args, 0).is_some() {
+                fired += 1;
+            }
+        }
+    }
+    crate::scan::log(&format!("headshots: {fired} bullets at {} people, weapon 0x{weapon:08X}", people.len()));
+    format!("headshots: {fired} bullets at {} people", people.len())
+}
 fn pop_heads(image: usize, radius: f32) -> String {
     if !crate::natives::is_bound("EXPLODE_PED_HEAD") {
         return "pop heads: EXPLODE_PED_HEAD was not found in this build (scan.log says why)".to_owned();

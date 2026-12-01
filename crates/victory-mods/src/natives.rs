@@ -157,6 +157,7 @@ const BY_ID: &[(&str, u64)] = &[
     ("SET_PED_COMBAT_ABILITY", 0xC94D_0257_389D_D3F2),
     ("TASK_COMBAT_PED", 0xF845_3B7B_0E99_1B7B),
     ("TASK_VEHICLE_ESCORT", 0xA0CF_DBFF_F059_1B48),
+    ("SHOOT_SINGLE_BULLET_BETWEEN_COORDS", 0x389F_90D3_7989_AB34),
 ];
 
 /// The image's executable sections, as (start, end) addresses.

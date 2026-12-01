@@ -1189,6 +1189,7 @@ fn label(entry: &Entry) -> String {
         "extras.area.clear" => "Clear area",
         "extras.explode.ahead" => "Explosion ahead",
         "extras.explode.peds" => "Blow up nearby peds",
+        "extras.headshots" => "Pop heads (real hits)",
         "extras.pop.heads" => "Pop heads nearby",
         "extras.pop.cycle" => "Pop heads: next weapon",
         "extras.cars.drop" => "Drop cars on people",
@@ -1811,6 +1812,7 @@ pub fn install_default() {
             .with(Entry::Choice("extras.radius"))
             .with(Entry::Choice("extras.boom.type"))
             .with(Entry::Choice("extras.boom.power"))
+            .with(Entry::Action("extras.headshots"))
             .with(Entry::Action("extras.pop.heads"))
             .with(Entry::Action("extras.pop.cycle"))
             .with(Entry::Readout("extras.pop.weapon"))
