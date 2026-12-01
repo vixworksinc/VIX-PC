@@ -49,7 +49,7 @@ You can also run `Start VIX-PC.cmd` directly. Options go after it, for example
 | `window` | a window instead of full screen |
 | `noframegen` | frame generation off |
 | `720` / `4k` | a lower (faster, softer) or higher (sharper, slower) resolution |
-| `dlss` | NVIDIA DLSS instead of the game's own upscaler |
+| `dlss` | NVIDIA DLSS instead of the game's own upscaler (see DLSS below) |
 | `safe` | the most conservative settings, for when something goes wrong |
 | `nobar` | no Resizable BAR use, if your PC lacks it or it misbehaves |
 | `nopad` | ignore controllers |
@@ -61,6 +61,15 @@ it, download AMD's official, signed **FidelityFX SDK** release from AMD's GitHub
 (`GPUOpen-LibrariesAndSDKs/FidelityFX-SDK`), and copy `amd_fidelityfx_loader_dx12.dll` and
 `amd_fidelityfx_framegeneration_dx12.dll` from its `signedbin` folder into `ffx\fg\` next to
 the start script. Without them, frame generation stays off and everything else works.
+
+### DLSS (optional, NVIDIA RTX cards)
+
+NVIDIA DLSS can replace the game's own upscaler, running on the card's Tensor cores. On the
+RTX 4070 test PC it took city roads from about 13 to 15 fps. It isn't included here: download
+the official, NVIDIA-signed `nvngx_dlss.dll` from NVIDIA's DLSS repository on GitHub
+(`NVIDIA/DLSS`, in `lib\Windows_x86_64\rel`) and put it in a folder named `dlss` next to
+`Start VIX-PC.cmd`. Then switch on **DLSS** in the launcher, or start with
+`Start VIX-PC.cmd dlss`. Without the file, the option turns itself off with a note.
 
 ## Controls
 
