@@ -247,7 +247,10 @@ fn find_by_id(image: usize, ranges: &[(usize, usize)], id: u64) -> Option<usize>
                 }
                 let cold_off = cold - lo;
                 for h in 1..cold_off {
+                    // The function's first byte follows the padding (or a `ret`) and is not
+                    // padding itself: every spot inside a run of `int3` reached the same check.
                     if (win[h - 1] == 0xCC || win[h - 1] == 0xC3)
+                        && win[h] != 0xCC
                         && prologue_jumps_to(&win, h, cold_off)
                         && handler_id(lo + h) == Some(id)
                         && !found.contains(&(lo + h))
