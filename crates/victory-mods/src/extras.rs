@@ -537,21 +537,16 @@ fn clear_area(image: usize, radius: f32) -> String {
 /// `ADD_EXPLOSION` call as "Explosion ahead".
 /// Pops the heads of the people around the player (`EXPLODE_PED_HEAD`, bound by id; up to 24
 /// within the World page's radius). Does nothing when that native was not found.
-/// Throws the player up: on foot, lifted 40 m to fall (a velocity push was undone by the
-/// walk animation at once); in a vehicle, the vehicle sent up at 35 m/s.
+/// Throws the player's vehicle up at 35 m/s.
 fn launch_me(image: usize) -> String {
     if let Some(car) = player_vehicle_guid(image) {
         crate::pedpool::set_velocity(image, car, [0.0, 0.0, 35.0]);
         return "launch: up you go".to_owned();
     }
-    let Some(me) = player_ped_ref(image) else {
-        return "launch: no player yet".to_owned();
-    };
-    let Some(at) = entity_coords_native(image, me) else {
-        return "launch: no position".to_owned();
-    };
-    warp_entity_ref_no_offset(image, me, [at[0], at[1], at[2] + 40.0]);
-    "launch: 40 m up (god mode helps the landing)".to_owned()
+    // On foot it does nothing: a velocity push is undone by the walk animation, and
+    // SET_ENTITY_COORDS_NO_OFFSET with a person put into mid-air never returned (the game
+    // froze, 2026-12-01 08:19; the same as no-clip's old freeze).
+    "launch: get in a vehicle first".to_owned()
 }
 
 /// Moves the player (or the player's vehicle) 10 m ahead.
@@ -585,7 +580,8 @@ fn people_near(image: usize, radius: f32, max: usize) -> Vec<([u64; 2], [f32; 3]
         .collect()
 }
 
-/// Lifts the people around the player 40 m into the air, to fall.
+/// Off: putting a person into mid-air with SET_ENTITY_COORDS_NO_OFFSET froze the game.
+#[allow(dead_code)]
 fn rain_people(image: usize, radius: f32) -> String {
     let people = people_near(image, radius, 24);
     for (guid, at) in &people {

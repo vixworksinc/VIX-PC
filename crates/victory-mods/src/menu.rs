@@ -1190,7 +1190,7 @@ fn label(entry: &Entry) -> String {
         "extras.peds.kill" => "Kill everyone nearby",
         "extras.cars.launch" => "Launch nearby cars",
         "extras.cars.explode" => "Blow up nearby cars",
-        "extras.launch.me" => "Launch me",
+        "extras.launch.me" => "Launch my vehicle",
         "extras.tp.forward" => "Teleport forward",
         "extras.peds.rain" => "Rain people",
         "extras.peds.bring" => "Bring everyone to me",
@@ -1792,7 +1792,6 @@ pub fn install_default() {
             .with(Entry::Action("extras.pop.heads"))
             .with(Entry::Action("extras.peds.kill"))
             .with(Entry::Action("extras.explode.peds"))
-            .with(Entry::Action("extras.peds.rain"))
             .with(Entry::Action("extras.peds.bring"))
             .with(Entry::Action("extras.cars.explode"))
             .with(Entry::Action("extras.cars.launch"))
