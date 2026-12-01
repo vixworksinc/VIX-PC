@@ -584,6 +584,15 @@ fn present_weapon_hashes(image: usize) -> Vec<u32> {
         .collect()
 }
 
+/// Puts the best weapon a ped carries in its hands (`SET_CURRENT_PED_WEAPON`).
+pub(crate) fn equip_best(image: usize, guid: [u64; 2]) {
+    let mut best = [guid[0], guid[1], 0, 1];
+    let weapon = invoke_slots(image, GET_BEST_PED_WEAPON_RVA, &mut best, 1)[0] as u32;
+    if weapon != 0 {
+        let mut args = [guid[0], guid[1], u64::from(weapon), 1, 0, 0, 0, 4];
+        invoke_slots(image, SET_CURRENT_WEAPON_RVA, &mut args, 0);
+    }
+}
 /// The weapons the player carries, from the shipped scripts' list (`KNOWN_WEAPONS`).
 pub(crate) fn carried_weapons(image: usize) -> Vec<u32> {
     present_weapon_hashes(image)

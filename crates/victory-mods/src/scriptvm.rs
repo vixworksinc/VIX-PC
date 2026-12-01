@@ -1355,7 +1355,17 @@ pub(crate) fn arm_next_ped() {
     ARM_NEXT_PEDS.store(1, Ordering::Release);
 }
 
+/// People this spawner has made since the start (the menu's spawn queue waits on it).
+static PEDS_MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub(crate) fn peds_made() -> u32 {
+    PEDS_MADE.load(Ordering::Acquire)
+}
+
 fn finish_spawn(image: usize, active: &mut ActiveSpawn, made: [u64; 2]) -> String {
+    if matches!(active.kind, SpawnKind::Ped) {
+        PEDS_MADE.fetch_add(1, Ordering::AcqRel);
+    }
     if active.pin != 0 {
         unpin_object(image, active.pin);
         active.pin = 0;
@@ -1441,6 +1451,7 @@ fn finish_spawn(image: usize, active: &mut ActiveSpawn, made: [u64; 2]) -> Strin
     // id); the player's bodyguards answer it.
     let msg = if matches!(active.kind, SpawnKind::Ped) && HOSTILE_NEXT_PED.swap(false, Ordering::AcqRel) {
         let loadout = crate::weapons::arm_ped(image, made);
+        crate::extras::note_enemy(made);
         let fights = match crate::pedpool::player_ped_ref(image) {
             Some(me) if crate::natives::is_bound("TASK_COMBAT_PED") => crate::natives::call(
                 image,
@@ -1472,10 +1483,12 @@ fn finish_spawn(image: usize, active: &mut ActiveSpawn, made: [u64; 2]) -> Strin
     {
         let loadout = crate::weapons::arm_ped(image, made);
         let follow = crate::pedpool::make_bodyguard(image, made);
+        crate::extras::note_guard(made);
         format!("{msg}, armed with {loadout}, {follow}")
     } else {
         msg
-    };    crate::scan::log(&format!(
+    };
+    crate::scan::log(&format!(
         "scriptvm: {} ref {:016X}:{:016X}",
         msg, made[0], made[1]
     ));

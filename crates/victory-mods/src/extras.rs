@@ -393,10 +393,11 @@ static SQUAD_LEFT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 
 fn squad_tick(image: usize) {
     use std::sync::atomic::Ordering::AcqRel;
-    if SQUAD_LEFT.load(std::sync::atomic::Ordering::Acquire) == 0 || crate::scriptvm::spawn_busy() {
+    if SQUAD_LEFT.load(std::sync::atomic::Ordering::Acquire) == 0 || crate::scriptvm::spawn_busy() || !queue_ready() {
         return;
     }
     if SQUAD_LEFT.fetch_update(AcqRel, std::sync::atomic::Ordering::Acquire, |n| n.checked_sub(1)).is_ok() {
+        expect_next();
         crate::scriptvm::arm_next_ped();
         let line = crate::pedpool::spawn_player_clone(image);
         crate::scan::log(&format!("squad: {line}"));
@@ -408,7 +409,7 @@ static GANG_LEFT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::n
 
 fn gang_tick(image: usize) {
     use std::sync::atomic::Ordering::{AcqRel, Acquire};
-    if GANG_LEFT.load(Acquire) == 0 || SQUAD_LEFT.load(Acquire) > 0 || crate::scriptvm::spawn_busy() {
+    if GANG_LEFT.load(Acquire) == 0 || SQUAD_LEFT.load(Acquire) > 0 || crate::scriptvm::spawn_busy() || !queue_ready() {
         return;
     }
     if GANG_LEFT.fetch_update(AcqRel, Acquire, |n| n.checked_sub(1)).is_err() {
@@ -435,9 +436,85 @@ fn gang_tick(image: usize) {
     let Some((pos, heading)) = crate::pedpool::player_spawn_pose(image, 15.0) else {
         return;
     };
+    expect_next();
     crate::scriptvm::hostile_next_ped();
     let line = crate::scriptvm::start_spawn(image, crate::scriptvm::SpawnKind::Ped, format!("enemy {key:#018X}"), key, pos, heading);
     crate::scan::log(&format!("gang war: {line}"));
+}
+/// Gang war fighters as they are made: (bodyguards, enemies).
+static FIGHTERS: std::sync::Mutex<(Vec<[u64; 2]>, Vec<[u64; 2]>)> = std::sync::Mutex::new((Vec::new(), Vec::new()));
+/// A gang war whose fight is not started yet, and when it may start.
+static FIGHT_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static FIGHT_AT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+/// The made-ped count the queue waits for before it starts the next spawn, and since when.
+static EXPECT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static EXPECT_SINCE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+pub(crate) fn note_guard(guid: [u64; 2]) {
+    FIGHTERS.lock().unwrap_or_else(|e| e.into_inner()).0.push(guid);
+}
+
+pub(crate) fn note_enemy(guid: [u64; 2]) {
+    FIGHTERS.lock().unwrap_or_else(|e| e.into_inner()).1.push(guid);
+}
+
+fn start_fight() {
+    *FIGHTERS.lock().unwrap_or_else(|e| e.into_inner()) = (Vec::new(), Vec::new());
+    *FIGHT_AT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    FIGHT_PENDING.store(true, std::sync::atomic::Ordering::Release);
+}
+
+/// The spawner reads as free while a model streams; the queue waits instead until the ped
+/// it last started is made (25 s at most), so one spawn's tags never land on the next.
+fn queue_ready() -> bool {
+    if crate::scriptvm::peds_made() >= EXPECT.load(std::sync::atomic::Ordering::Acquire) {
+        return true;
+    }
+    let since = *EXPECT_SINCE.lock().unwrap_or_else(|e| e.into_inner());
+    since.is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(25))
+}
+
+fn expect_next() {
+    EXPECT.store(crate::scriptvm::peds_made() + 1, std::sync::atomic::Ordering::Release);
+    *EXPECT_SINCE.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
+}
+
+/// Starts a gang war's fight once everyone is made: 3 s for the weapons to arrive, then a
+/// gun in every hand, each enemy told to fight the player, each bodyguard an enemy.
+fn fight_tick(image: usize) {
+    use std::sync::atomic::Ordering::{Acquire, Release};
+    if !FIGHT_PENDING.load(Acquire) || SQUAD_LEFT.load(Acquire) > 0 || GANG_LEFT.load(Acquire) > 0 || !queue_ready() {
+        return;
+    }
+    let mut at = FIGHT_AT.lock().unwrap_or_else(|e| e.into_inner());
+    let when = *at.get_or_insert_with(|| std::time::Instant::now() + std::time::Duration::from_secs(3));
+    if std::time::Instant::now() < when {
+        return;
+    }
+    *at = None;
+    FIGHT_PENDING.store(false, Release);
+    let (guards, enemies) = FIGHTERS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some(me) = player_ped_ref(image) else {
+        return;
+    };
+    let combat = |who: [u64; 2], target: [u64; 2]| {
+        crate::natives::call(image, "TASK_COMBAT_PED", &mut [who[0], who[1], target[0], target[1], 0, 0, 0, 0], 0).is_some()
+    };
+    let mut ordered = 0;
+    for enemy in &enemies {
+        crate::weapons::equip_best(image, *enemy);
+        ordered += usize::from(combat(*enemy, me));
+    }
+    for (i, guard) in guards.iter().enumerate() {
+        crate::weapons::equip_best(image, *guard);
+        if !enemies.is_empty() {
+            ordered += usize::from(combat(*guard, enemies[i % enemies.len()]));
+        }
+    }
+    let line = format!("gang war: fight on, {} bodyguards against {} enemies ({ordered} orders given)", guards.len(), enemies.len());
+    crate::scan::log(&line);
+    menu::set_readout("extras.status", line.clone());
+    notify(line);
 }
 /// Escort convoy steps left: 4, 2 make a car behind the player; 3, 1 make its driver.
 static CONVOY_STEP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -501,6 +578,7 @@ pub fn script_thread_tick(image: usize) {
     }
     squad_tick(image);
     gang_tick(image);
+    fight_tick(image);
     convoy_tick(image);
     if PENDING_FLAG.swap(false, Ordering::AcqRel) {
         let request = match PENDING.lock() {
@@ -581,6 +659,7 @@ fn run(image: usize, request: Request) -> String {
             }
         }
         Request::GangWar => {
+            start_fight();
             SQUAD_LEFT.store(3, std::sync::atomic::Ordering::Release);
             GANG_LEFT.store(4, std::sync::atomic::Ordering::Release);
             "gang war: your squad of 3, then 4 enemies 15 m ahead".to_owned()
