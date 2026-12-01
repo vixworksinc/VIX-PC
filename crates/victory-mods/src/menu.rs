@@ -1119,6 +1119,10 @@ fn label(entry: &Entry) -> String {
         "spawner.squad" => "Spawn bodyguard squad (3)",
         "extras.gangwar" => "Gang war",
         "extras.convoy" => "Escort convoy (2 cars)",
+        "extras.meteor" => "Meteor shower",
+        "extras.airstrike" => "Airstrike on map marker",
+        "extras.blackhole" => "Black hole",
+        "extras.nitro" => "Nitro (hold N)",
         "spawner.clone_player" => "Clone player ped",
         "spawner.copy_ped" => "Spawn copy of nearest ped",
         "spawner.copy_vehicle" => "Spawn copy of nearest car",
@@ -1317,6 +1321,10 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Action("extras.gangwar") => "Your squad of 3 against 4 armed enemies (your saved model, or random people)",
         Entry::Choice("extras.boom.type") => "Which kind of blast every explosion here makes; try others for gore",
         Entry::Choice("extras.boom.power") => "How strong every explosion here is",
+        Entry::Toggle("extras.meteor") => "Explosions rain down around you (never within 10 m)",
+        Entry::Toggle("extras.blackhole") => "Up to 12 nearby cars swirl into a vortex in front of you",
+        Entry::Action("extras.airstrike") => "A carpet of explosions on your map marker",
+        Entry::Toggle("extras.nitro") => "In a vehicle, hold N for a rocket boost",
         Entry::Submenu("Mayhem") => "Everything that hits the people and cars around you",
         Entry::Submenu("Player") => "God mode, fly, teleport, invisible, health, wanted level, fast run",
         Entry::Submenu("Menu Settings") => "This panel: look, overlay, profiles, config, diagnostics",
@@ -1810,6 +1818,9 @@ pub fn install_default() {
     menu.add_page(
         Page::new("Mayhem")
             .with(Entry::Action("extras.gangwar"))
+            .with(Entry::Toggle("extras.meteor"))
+            .with(Entry::Action("extras.airstrike"))
+            .with(Entry::Toggle("extras.blackhole"))
             .with(Entry::Choice("extras.radius"))
             .with(Entry::Choice("extras.boom.type"))
             .with(Entry::Choice("extras.boom.power"))
@@ -1855,6 +1866,7 @@ pub fn install_default() {
         let at = page.entries.iter().position(|e| *e == Entry::Action("vehicle.repair")).map_or(page.entries.len(), |i| i + 1);
         page.entries.insert(at, Entry::Action("extras.car.hop"));
         page.entries.insert(0, Entry::Action("extras.convoy"));
+        page.entries.insert(1, Entry::Toggle("extras.nitro"));
         page.entries.insert(at, Entry::Action("extras.cars.repairall"));
     }
     // Save any person or animal near you (an alligator in the swamp), spawn it anywhere.
@@ -1909,7 +1921,7 @@ pub fn install_default() {
 
 /// Switches that act on the player at once and are not carried over from the last run:
 /// a saved Fly switched no-clip on while the world was still loading.
-const START_OFF: [&str; 2] = ["player.fly", "player.god"];
+const START_OFF: [&str; 4] = ["player.fly", "player.god", "extras.meteor", "extras.blackhole"];
 
 /// Moves `first` (those the page has, in that order) to the top of page `name`,
 /// the rest keeping their order beneath.

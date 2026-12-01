@@ -85,6 +85,7 @@ enum Request {
     Squad,
     GangWar,
     Convoy,
+    Airstrike,
     LaunchMe,
     LaunchCars(f32),
     ExplodeCars(f32),
@@ -282,6 +283,8 @@ pub fn tick() {
             request = Some(Request::ExplodeCars(radius_choice(&menu)));
         } else if menu.take_action("extras.peds.kill") {
             request = Some(Request::KillPeds(radius_choice(&menu)));
+        } else if menu.take_action("extras.airstrike") {
+            request = Some(Request::Airstrike);
         } else if menu.take_action("extras.convoy") {
             request = Some(Request::Convoy);
         } else if menu.take_action("extras.gangwar") {
@@ -580,6 +583,124 @@ fn convoy_tick(image: usize) {
         crate::scan::log("convoy: its car was not made; no driver");
     }
 }
+/// One explosion at `at`, with the Mayhem page's explosion type and power.
+fn boom_at(image: usize, at: [f32; 3]) {
+    let mut args = [
+        crate::scriptvm::pack_xy(at[0], at[1]),
+        at[2].to_bits() as u64,
+        boom_type(),
+        boom_power().to_bits() as u64,
+        1,
+        0,
+        1.0f32.to_bits() as u64,
+    ];
+    invoke_slots(image, ADD_EXPLOSION_RVA, &mut args, 0);
+}
+
+/// A small pseudo-random number in 0..1 (xorshift on the clock).
+fn rand01() -> f32 {
+    static SEED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0x9E37_79B9_7F4A_7C15);
+    let mut x = SEED.load(std::sync::atomic::Ordering::Relaxed)
+        ^ std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    SEED.store(x, std::sync::atomic::Ordering::Relaxed);
+    (x >> 40) as f32 / (1u64 << 24) as f32
+}
+
+/// Explosions on the map marker: one in the middle and eight in a 10 m ring.
+fn airstrike(image: usize) -> String {
+    let Some(mark) = waypoint_coords(image) else {
+        return "airstrike: set a marker on the map first".to_owned();
+    };
+    let z = if mark[2].abs() > 1.0 {
+        mark[2]
+    } else {
+        player_ped_ref(image).and_then(|me| entity_coords_native(image, me)).map_or(mark[2], |p| p[2])
+    };
+    boom_at(image, [mark[0], mark[1], z]);
+    for i in 0..8 {
+        let a = i as f32 / 8.0 * std::f32::consts::TAU;
+        boom_at(image, [mark[0] + a.cos() * 10.0, mark[1] + a.sin() * 10.0, z]);
+    }
+    format!("airstrike on the marker ({:.0}, {:.0})", mark[0], mark[1])
+}
+
+/// The black hole: its centre and the cars it took when it was switched on.
+static HOLE: std::sync::Mutex<Option<([f32; 3], Vec<[u64; 2]>)>> = std::sync::Mutex::new(None);
+/// The car nitro pushes while N is held (taken when N goes down).
+static NITRO_CAR: std::sync::Mutex<Option<[u64; 2]>> = std::sync::Mutex::new(None);
+
+/// Meteor shower, black hole and nitro, about eight times a second. Car references are made
+/// once (when the hole opens, when N goes down), never every tick: making them for many
+/// vehicles over and over is what once exhausted the game's reference pool.
+fn fx_tick(image: usize) {
+    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    {
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(120)) {
+            return;
+        }
+        *last = Some(std::time::Instant::now());
+    }
+    let (meteor, hole_on, nitro_on, menu_open) = {
+        let m = menu::global();
+        (m.toggle("extras.meteor"), m.toggle("extras.blackhole"), m.toggle("extras.nitro"), m.open)
+    };
+    let me = player_ped_ref(image);
+    let here = me.and_then(|g| entity_coords_native(image, g));
+
+    if meteor && let Some(p) = here {
+        let a = rand01() * std::f32::consts::TAU;
+        let d = 10.0 + rand01() * 45.0;
+        boom_at(image, [p[0] + a.cos() * d, p[1] + a.sin() * d, p[2]]);
+    }
+
+    let mut hole = HOLE.lock().unwrap_or_else(|e| e.into_inner());
+    if !hole_on {
+        *hole = None;
+    } else if hole.is_none()
+        && let (Some(me), Some(p)) = (me, here)
+    {
+        let mut args = [me[0], me[1]];
+        let f = invoke_slots(image, GET_ENTITY_FORWARD_RVA, &mut args, 2);
+        let (fx, fy) = (f32::from_bits(f[0] as u32), f32::from_bits((f[0] >> 32) as u32));
+        let len = (fx * fx + fy * fy).sqrt().max(0.01);
+        let centre = [p[0] + fx / len * 25.0, p[1] + fy / len * 25.0, p[2] + 6.0];
+        let cars: Vec<[u64; 2]> = crate::pedpool::nearby_vehicle_targets(image, 90.0, 12).into_iter().map(|c| c.0).collect();
+        notify(format!("black hole: pulling {} cars", cars.len()));
+        *hole = Some((centre, cars));
+    }
+    if let Some((c, cars)) = hole.as_ref() {
+        for car in cars {
+            let Some(p) = entity_coords_native(image, *car) else {
+                continue;
+            };
+            let (dx, dy, dz) = (c[0] - p[0], c[1] - p[1], c[2] - p[2]);
+            let d = (dx * dx + dy * dy + dz * dz).sqrt().max(0.5);
+            let pull = if d > 4.0 { 18.0 } else { 4.0 };
+            let vel = [dx / d * pull - dy / d * 10.0, dy / d * pull + dx / d * 10.0, dz / d * pull];
+            crate::pedpool::set_velocity(image, *car, vel);
+        }
+    }
+    drop(hole);
+
+    // Nitro: N held, the menu closed, the game's window in front.
+    // SAFETY: a plain key query.
+    let n_down = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(i32::from(b'N')) } < 0;
+    let mut car = NITRO_CAR.lock().unwrap_or_else(|e| e.into_inner());
+    if nitro_on && n_down && !menu_open && crate::pedpool::ours_in_front() {
+        if car.is_none() {
+            *car = player_vehicle_guid(image);
+        }
+        if let Some(v) = *car {
+            set_forward_speed(image, v, 60.0);
+        }
+    } else {
+        *car = None;
+    }
+}
 pub fn script_thread_tick(image: usize) {
     if image == 0 {
         return;
@@ -602,6 +723,7 @@ pub fn script_thread_tick(image: usize) {
     }
     expire_timers();
     hold_move_rate(image);
+    fx_tick(image);
     hold_switches(image);
 }
 
@@ -660,6 +782,7 @@ fn run(image: usize, request: Request) -> String {
         Request::HopCar => hop_car(image),
         Request::SaveModel => save_nearest_model(image),
         Request::SpawnSaved => spawn_saved_model(image),
+        Request::Airstrike => airstrike(image),
         Request::Convoy => {
             if player_vehicle_guid(image).is_none() {
                 "convoy: get in a vehicle first".to_owned()

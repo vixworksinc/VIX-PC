@@ -3778,7 +3778,7 @@ pub fn hotkeys() {
 pub static OVERLAY_KEYS: AtomicBool = AtomicBool::new(false);
 
 /// Whether one of this process's windows is in front.
-fn ours_in_front() -> bool {
+pub(crate) fn ours_in_front() -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
     let mut process = 0;
     // SAFETY: plain queries; room for the answer.
