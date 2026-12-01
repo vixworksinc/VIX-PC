@@ -1116,6 +1116,7 @@ fn label(entry: &Entry) -> String {
         "vehicle.enter" => "Enter nearest",
         "vehicle.refresh" => "Refresh nearest",
         "spawner.guard" => "Spawn bodyguard",
+        "spawner.squad" => "Spawn bodyguard squad (3)",
         "spawner.clone_player" => "Clone player ped",
         "spawner.copy_ped" => "Spawn copy of nearest ped",
         "spawner.copy_vehicle" => "Spawn copy of nearest car",
@@ -1849,6 +1850,8 @@ pub fn install_default() {
     // Save any person or animal near you (an alligator in the swamp), spawn it anywhere.
     if let Some(page) = menu.pages.iter_mut().find(|p| p.name == "Spawners") {
         page.entries.insert(0, Entry::Readout("extras.model.saved"));
+        let at = page.entries.iter().position(|e| *e == Entry::Action("spawner.guard")).map_or(0, |i| i + 1);
+        page.entries.insert(at, Entry::Action("spawner.squad"));
         page.entries.insert(0, Entry::Action("extras.model.spawn"));
         page.entries.insert(0, Entry::Action("extras.model.save"));
     }    menu.set_options(

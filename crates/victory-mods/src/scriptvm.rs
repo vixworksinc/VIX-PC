@@ -1093,6 +1093,10 @@ struct ActiveSpawn {
 
 static ACTIVE_SPAWN: Mutex<Option<ActiveSpawn>> = Mutex::new(None);
 
+/// Whether a spawn is under way (the spawner makes one entity at a time).
+pub(crate) fn spawn_busy() -> bool {
+    ACTIVE_SPAWN.lock().map_or(true, |slot| slot.is_some())
+}
 /// The reference of the most recent successful ped spawn, for the wardrobe's
 /// "spawn then control" fallback.
 static LAST_PED_SPAWN: Mutex<Option<[u64; 2]>> = Mutex::new(None);

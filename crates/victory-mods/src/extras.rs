@@ -80,6 +80,7 @@ enum Request {
     HopCar,
     SaveModel,
     SpawnSaved,
+    Squad,
     LaunchMe,
     LaunchCars(f32),
     ExplodeCars(f32),
@@ -275,6 +276,8 @@ pub fn tick() {
             request = Some(Request::ExplodeCars(radius_choice(&menu)));
         } else if menu.take_action("extras.peds.kill") {
             request = Some(Request::KillPeds(radius_choice(&menu)));
+        } else if menu.take_action("spawner.squad") {
+            request = Some(Request::Squad);
         } else if menu.take_action("extras.model.save") {
             request = Some(Request::SaveModel);
         } else if menu.take_action("extras.model.spawn") {
@@ -378,11 +381,27 @@ fn queue(request: Request) {
 }
 
 /// Script thread: performs the queued action, then re-asserts held switches.
+/// Bodyguards still to spawn for a squad (`spawner.squad`): one starts each time the
+/// spawner is free, each armed and put in the player's group like a single bodyguard.
+static SQUAD_LEFT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn squad_tick(image: usize) {
+    use std::sync::atomic::Ordering::AcqRel;
+    if SQUAD_LEFT.load(std::sync::atomic::Ordering::Acquire) == 0 || crate::scriptvm::spawn_busy() {
+        return;
+    }
+    if SQUAD_LEFT.fetch_update(AcqRel, AcqRel, |n| n.checked_sub(1)).is_ok() {
+        crate::scriptvm::arm_next_ped();
+        let line = crate::pedpool::spawn_player_clone(image);
+        crate::scan::log(&format!("squad: {line}"));
+    }
+}
+
 pub fn script_thread_tick(image: usize) {
     if image == 0 {
         return;
     }
-    if PENDING_FLAG.swap(false, Ordering::AcqRel) {
+    squad_tick(image);    if PENDING_FLAG.swap(false, Ordering::AcqRel) {
         let request = match PENDING.lock() {
             Ok(mut slot) => slot.take(),
             Err(_) => None,
@@ -452,6 +471,10 @@ fn run(image: usize, request: Request) -> String {
         Request::HopCar => hop_car(image),
         Request::SaveModel => save_nearest_model(image),
         Request::SpawnSaved => spawn_saved_model(image),
+        Request::Squad => {
+            SQUAD_LEFT.store(3, std::sync::atomic::Ordering::Release);
+            "bodyguard squad: 3 on the way".to_owned()
+        }
         Request::LaunchMe => launch_me(image),
         Request::LaunchCars(radius) => launch_cars(image, radius),
         Request::ExplodeCars(radius) => explode_cars(image, radius),
