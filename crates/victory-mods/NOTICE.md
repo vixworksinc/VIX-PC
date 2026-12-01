@@ -1,0 +1,58 @@
+# victory-mods: where it came from
+
+This crate and the panel that draws it (`crates/victory-gpu/src/host/modpanel.rs`,
+`crates/victory-gpu/src/host/modart.rs`, `crates/victory-gpu/src/mods.rs`) are
+ported from **Leonida-Buns-Menu**:
+
+- Upstream: <https://github.com/FaZeBuns/Leonida-Buns-Menu>
+- Commit read: `d6ff94292a8107a0828dd0c8ecdb99bb340bbe78` (2026-11-30)
+- License: GNU General Public License v3.0 or later, the same as this
+  repository (see `LICENSE` at the root). Upstream's copyright notices stay
+  with the code taken from it; the changes are this repository's, also under
+  GPL-3.0-or-later.
+
+## Taken
+
+| Upstream | Here | Changes |
+| :--- | :--- | :--- |
+| `src/menu.rs` | `src/menu.rs` | Rewritten around upstream's: banner, Discord link, Hydra pages and debug pages gone; config folder `%LOCALAPPDATA%\VIctory\vice-tay-mods\mod-menu` (`VICTORY_MOD_MENU_DIR`). Feature pages, labels and hints as upstream has them. |
+| `src/keys.rs` | `src/keys.rs` | Only the menu's own keys; the host feeds them. |
+| `src/pedpool.rs` | same | The hotkey thread keeps F4/F5/F6/F12 and WASD only, and only while our window is in front and no menu of ours has the keyboard. Upstream's developer keys (F3, F7, F9, F10, F11) and its money-file and test switches are gone (they clashed with Broadside's F3, F7 and F9). Files go to the menu folder. |
+| `src/scriptvm.rs`, `natives.rs`, `native_ids.rs`, `hooks.rs`, `codehook.rs`, `scan.rs`, `player.rs`, `pedpos.rs`, `aim.rs`, `autobody.rs`, `dump.rs` | same | As upstream, but files go to the menu folder. |
+| `src/vehicles.rs` (+ `data/vehicles.txt`), `weapons.rs`, `money.rs`, `weather.rs`, `wardrobe.rs`, `emotes.rs`, `extras.rs`, `shvi_cmd.rs` | same | As upstream. `shvi_cmd.rs` (commands for an outside SHVI trainer plugin) stays inert: Broadside never sets the game folder it writes to, and loads no such plugin. |
+| `crates/victory-gpu/src/host/modart.rs`, `modpanel.rs`, `mods.rs` | same paths | Broadside's `Host`, barrier counter, swap chain formats (8-bit, 10-bit SDR/HDR10, FP16); F8 or LB+RB through `victory-hle`'s merged pad (DualSense too); no banner image. |
+
+All feature addresses are for game version 1.0.2.1 (Xbox Series), the build
+Broadside runs. The two hooks in the title's script VM are put in only if the
+prologue bytes match exactly, and each native is bound only if its handler id
+matches the table; otherwise the feature is refused and says so in
+`scan.log` and on its readout.
+
+## Stand-ins
+
+- `crashlog.rs`: upstream installed its own vectored exception handler and
+  replaced the unhandled-exception filter, which would take over Broadside's
+  crash reporting. Here `note` logs and `install` does nothing.
+- `writewatch.rs`: upstream set hardware breakpoints on every thread to find
+  who writes a field (a debugger, not a feature). Here every call says it is
+  not in this build.
+
+## Left out
+
+`banner.rs` and `assets/banner.bin` (and the `image` dependency), `build.rs`,
+`perf.rs`, `selfdrive.rs` (a scripted walk through upstream's own menu layout),
+`examples/`, upstream's Hydra settings pages (`modsettings.rs`), and all of
+upstream's scripts, launchers, setup files and release downloads
+(`BunsMod.exe`): nothing prebuilt is used.
+
+## Off switch
+
+`VICTORY_MOD_MENU=0` leaves all of it out of a run: no script-VM hook, no key
+thread, nothing drawn.
+
+## In vice-tay
+
+This copy came over from the Broadside port, so comments that
+say "Broadside" describe that port. Here the panel opens on F8 (or LB+RB) and draws into
+the frame-generation UI layer when there is one; its folder is
+`%LOCALAPPDATA%\VIctory\vice-tay-mods\mod-menu`.

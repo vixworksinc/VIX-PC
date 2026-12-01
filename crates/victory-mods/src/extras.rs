@@ -1,0 +1,774 @@
+//! Tools the first feature pass did not have, matching FurrVI's Player,
+//! Vehicle, World and Chaos pages.
+//!
+//! Everything here follows the same rule as the other pages: the panel only
+//! queues work, and the genuine game script thread (see [`crate::scriptvm`])
+//! performs the native calls with valid TLS and heap state. The RVAs are the
+//! ones this project already resolved for build `1794606036`; no FurrVI code
+//! or binary is involved.
+//!
+//! * **Player** gains heal, auto-heal, clear/never wanted, invisible and fast
+//!   run.
+//! * **Vehicles** gains boost, flip upright, invincible, burst-proof tyres,
+//!   shut doors and knocked-out windows.
+//! * **World** is new: slow motion, clear area and an explosion ahead.
+//! * **Chaos** is new: FurrVI's one-shot effects, including the timed ones.
+
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use crate::menu::{self, Entry, Page};
+use crate::pedpool::{
+    entity_coords_native, invoke_slots, notify, player_ped_ref, player_vehicle_guid,
+    warp_entity_ref_no_offset, waypoint_coords,
+};
+
+const SET_ENTITY_HEALTH_RVA: usize = 0x3C1_3BE0;
+const GET_ENTITY_MAX_HEALTH_RVA: usize = 0x3C0_A3E0;
+const GET_ENTITY_HEALTH_RVA: usize = 0x3C0_9F50;
+const SET_ENTITY_VISIBLE_RVA: usize = 0x3C1_4F80;
+const SET_ENTITY_INVINCIBLE_RVA: usize = 0x3C1_4370;
+const GET_ENTITY_FORWARD_RVA: usize = 0x3C0_9E60;
+
+const CLEAR_PLAYER_WANTED_LEVEL_RVA: usize = 0x3E8_3400;
+const SET_MAX_WANTED_LEVEL_RVA: usize = 0x3E9_0B70;
+const GET_PLAYER_WANTED_LEVEL_RVA: usize = 0x3E8_85A0;
+
+const SET_TIME_SCALE_RVA: usize = 0x3E9_1720;
+const SET_PED_MOVE_RATE_RVA: usize = 0x4BD_6370;
+
+const SET_VEHICLE_FORWARD_SPEED_RVA: usize = 0x4A9_33C0;
+const SET_VEHICLE_ON_GROUND_RVA: usize = 0x4A9_4020;
+const SET_VEHICLE_TYRES_CAN_BURST_RVA: usize = 0x4A9_4D40;
+const SET_VEHICLE_DOORS_SHUT_RVA: usize = 0x4A9_3040;
+const REMOVE_VEHICLE_WINDOW_RVA: usize = 0x4A8_D2D0;
+
+const ADD_EXPLOSION_RVA: usize = 0x3C0_4930;
+const CLEAR_AREA_RVA: usize = 0x3E8_2F40;
+const SET_RANDOM_WEATHER_RVA: usize = 0x3E9_1440;
+
+/// The mask shipped scripts pass to `CLEAR_AREA`; 0 clears nothing.
+const CLEAR_AREA_MASK: u64 = 0x0B5C_0583;
+
+const MOVE_RATES: &[&str] = &["1.2x", "1.5x", "2x", "3x"];
+const TIME_SCALES: &[&str] = &["1x", "0.75x", "0.5x", "0.25x", "0.1x"];
+const RADII: &[&str] = &["20 m", "40 m", "80 m", "150 m"];
+
+/// How often the held switches are re-asserted on the script thread. The game
+/// can clear invincibility or visibility on respawn or on a cutscene.
+const HOLD_EVERY: Duration = Duration::from_millis(400);
+
+#[derive(Debug, Clone, Copy)]
+enum Request {
+    Heal,
+    ClearWanted,
+    Boost,
+    Flip,
+    ShutDoors,
+    KnockWindows,
+    TimeScale(f32),
+    ClearArea(f32),
+    ExplodeAhead,
+    ExplodePeds(f32),
+    PopHeads(f32),
+    Timed(Timed),
+    RandomWeather,
+    TeleportWaypoint,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Timed {
+    God,
+    Invisible,
+    Sprint,
+}
+
+static PENDING_FLAG: AtomicBool = AtomicBool::new(false);
+static PENDING: Mutex<Option<Request>> = Mutex::new(None);
+
+/// Timed chaos effects that are still running.
+static TIMERS: Mutex<Vec<(Timed, Instant)>> = Mutex::new(Vec::new());
+
+/// Last value pushed to each held native, so a tick that changes nothing does
+/// no native calls.
+static APPLIED_VISIBLE: AtomicU32 = AtomicU32::new(u32::MAX);
+static APPLIED_GOD: AtomicBool = AtomicBool::new(false);
+static APPLIED_RATE: AtomicU32 = AtomicU32::new(0);
+static APPLIED_SCALE: AtomicU32 = AtomicU32::new(0);
+static NEVER_WANTED: AtomicBool = AtomicBool::new(false);
+
+static LAST_HOLD: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// `VICTORY_EXTRAS_TEST=<seconds>`: runs heal, clear wanted, clear area and an
+/// air strike unattended, a few seconds apart, and logs each readback.
+static TEST_STEP: AtomicUsize = AtomicUsize::new(0);
+static TEST_START: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Adds the pages and the extra Player/Vehicles items.
+pub fn install(menu: &mut menu::Menu) {
+    let player = [
+        Entry::Readout("extras.status"),
+        Entry::Action("extras.heal"),
+        Entry::Toggle("extras.autoheal"),
+        Entry::Action("extras.wanted.clear"),
+        Entry::Toggle("extras.wanted.never"),
+        Entry::Toggle("extras.invisible"),
+        Entry::Choice("extras.moverate"),
+        Entry::Toggle("extras.fastrun"),
+    ];
+    if let Some(page) = menu.pages.iter_mut().find(|page| page.name == "Self") {
+        page.entries.splice(0..0, player);
+    }
+    let vehicles = [
+        Entry::Readout("extras.vehicle.status"),
+        Entry::Action("extras.vehicle.boost"),
+        Entry::Action("extras.vehicle.flip"),
+        Entry::Toggle("extras.vehicle.invincible"),
+        Entry::Toggle("extras.vehicle.tyres"),
+        Entry::Action("extras.vehicle.doors"),
+        Entry::Action("extras.vehicle.windows"),
+    ];
+    if let Some(page) = menu.pages.iter_mut().find(|page| page.name == "Vehicles") {
+        page.entries.splice(0..0, vehicles);
+    }
+    menu.add_page(
+        Page::new("World")
+            .with(Entry::Readout("extras.world.status"))
+            .with(Entry::Choice("extras.timescale"))
+            .with(Entry::Action("extras.timescale.apply"))
+            .with(Entry::Toggle("extras.timescale.hold"))
+            .with(Entry::Choice("extras.radius"))
+            .with(Entry::Action("extras.area.clear"))
+            .with(Entry::Action("extras.explode.ahead"))
+            .with(Entry::Action("extras.pop.heads"))
+            .with(Entry::Action("extras.explode.peds"))
+            .with(Entry::Submenu("Weather"))
+            .with(Entry::Note("slow motion re-applies the chosen speed while switched on")),
+    );
+    menu.add_page(
+        Page::new("Chaos")
+            .with(Entry::Readout("extras.chaos.status"))
+            .with(Entry::Action("extras.chaos.heal"))
+            .with(Entry::Action("extras.chaos.god"))
+            .with(Entry::Action("extras.chaos.invisible"))
+            .with(Entry::Action("extras.chaos.sprint"))
+            .with(Entry::Action("extras.chaos.strike"))
+            .with(Entry::Action("extras.chaos.sweep"))
+            .with(Entry::Action("extras.chaos.wanted"))
+            .with(Entry::Action("extras.chaos.weather"))
+            .with(Entry::Action("extras.chaos.teleport"))
+            .with(Entry::Note("timed effects run for 20-30 s and then switch off")),
+    );
+    menu.set_options("extras.moverate", MOVE_RATES);
+    menu.set_options("extras.timescale", TIME_SCALES);
+    menu.set_options("extras.radius", RADII);
+    menu.set_choice("extras.moverate", "1.5x");
+    menu.set_choice("extras.radius", "80 m");
+    menu.set_readout("extras.status", "heal and wanted tools are ready".to_owned());
+    menu.set_readout(
+        "extras.vehicle.status",
+        "vehicle tools: get in a vehicle".to_owned(),
+    );
+    menu.set_readout("extras.world.status", "world tools ready".to_owned());
+    menu.set_readout("extras.chaos.status", "pick an effect".to_owned());
+}
+
+/// Present thread: turns the panel's actions into one queued request.
+/// `VICTORY_SHVI_CMD="player.bringsecond"` sends one command 20 s after the
+/// first tick, so the channel can be checked without opening the menu.
+fn shvi_selftest() {
+    use std::sync::OnceLock;
+    static DONE: OnceLock<bool> = OnceLock::new();
+    static START: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    if DONE.get().is_some() {
+        return;
+    }
+    let Ok(cmd) = std::env::var("VICTORY_SHVI_CMD") else {
+        let _ = DONE.set(true);
+        return;
+    };
+    if cmd.trim().is_empty() {
+        let _ = DONE.set(true);
+        return;
+    }
+    let mut start = match START.lock() {
+        Ok(s) => s,
+        Err(_) => return,
+    };
+    let at = *start.get_or_insert_with(std::time::Instant::now);
+    if at.elapsed() >= std::time::Duration::from_secs(20) {
+        drop(start);
+        crate::shvi_cmd::send(&cmd);
+        crate::scan::log(&format!("shvi: self-test queued {cmd}"));
+        let _ = DONE.set(true);
+    }
+}
+
+pub fn tick() {
+    crate::shvi_cmd::tick();
+    crate::emotes::tick();
+    shvi_selftest();
+    if let Some(request) = autotest() {
+        queue(request);
+        return;
+    }
+    if !menu::visible() {
+        return;
+    }
+    let mut request: Option<Request> = None;
+    {
+        let mut menu = menu::global();
+        if menu.take_action("extras.heal") || menu.take_action("extras.chaos.heal") {
+            request = Some(Request::Heal);
+        } else if menu.take_action("extras.wanted.clear") || menu.take_action("extras.chaos.wanted")
+        {
+            request = Some(Request::ClearWanted);
+        } else if menu.take_action("extras.vehicle.boost") {
+            request = Some(Request::Boost);
+        } else if menu.take_action("extras.vehicle.flip") {
+            request = Some(Request::Flip);
+        } else if menu.take_action("extras.vehicle.doors") {
+            request = Some(Request::ShutDoors);
+        } else if menu.take_action("extras.vehicle.windows") {
+            request = Some(Request::KnockWindows);
+        } else if menu.take_action("extras.timescale.apply") {
+            request = Some(Request::TimeScale(time_scale(&menu)));
+        } else if menu.take_action("extras.area.clear") || menu.take_action("extras.chaos.sweep") {
+            request = Some(Request::ClearArea(radius_choice(&menu)));
+        } else if menu.take_action("extras.explode.ahead") || menu.take_action("extras.chaos.strike")
+        {
+            request = Some(Request::ExplodeAhead);
+        } else if menu.take_action("extras.pop.heads") {
+            request = Some(Request::PopHeads(radius_choice(&menu)));
+        } else if menu.take_action("extras.explode.peds") {
+            request = Some(Request::ExplodePeds(radius_choice(&menu)));
+        } else if menu.take_action("extras.chaos.god") {
+            request = Some(Request::Timed(Timed::God));
+        } else if menu.take_action("extras.chaos.invisible") {
+            request = Some(Request::Timed(Timed::Invisible));
+        } else if menu.take_action("extras.chaos.sprint") {
+            request = Some(Request::Timed(Timed::Sprint));
+        } else if menu.take_action("extras.chaos.weather") {
+            request = Some(Request::RandomWeather);
+        } else if menu.take_action("extras.chaos.teleport") {
+            request = Some(Request::TeleportWaypoint);
+        }
+    }
+    if let Some(request) = request {
+        queue(request);
+    }
+}
+
+/// `VICTORY_EXTRAS_TEST`: one action every three seconds, starting at the
+/// given second of the run, so a smoke test can prove the natives execute.
+fn autotest() -> Option<Request> {
+    let seconds = std::env::var("VICTORY_EXTRAS_TEST")
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()?;
+    let start = {
+        let mut slot = TEST_START.lock().ok()?;
+        *slot.get_or_insert_with(Instant::now)
+    };
+    let step = TEST_STEP.load(Ordering::Relaxed);
+    if step >= 4 {
+        return None;
+    }
+    if start.elapsed() < Duration::from_secs(seconds + step as u64 * 3) {
+        return None;
+    }
+    TEST_STEP.store(step + 1, Ordering::Relaxed);
+    Some(match step {
+        0 => Request::Heal,
+        1 => Request::ClearWanted,
+        2 => Request::ClearArea(40.0),
+        _ => Request::ExplodeAhead,
+    })
+}
+
+fn radius_choice(menu: &menu::Menu) -> f32 {
+    match menu.choice("extras.radius") {
+        Some("20 m") => 20.0,
+        Some("150 m") => 150.0,
+        Some("40 m") => 40.0,
+        _ => 80.0,
+    }
+}
+
+fn move_rate(menu: &menu::Menu) -> f32 {
+    match menu.choice("extras.moverate") {
+        Some("1.2x") => 1.2,
+        Some("2x") => 2.0,
+        Some("3x") => 3.0,
+        _ => 1.5,
+    }
+}
+
+fn time_scale(menu: &menu::Menu) -> f32 {
+    match menu.choice("extras.timescale") {
+        Some("0.1x") => 0.1,
+        Some("0.25x") => 0.25,
+        Some("0.5x") => 0.5,
+        Some("0.75x") => 0.75,
+        _ => 1.0,
+    }
+}
+
+fn queue(request: Request) {
+    if let Ok(mut slot) = PENDING.lock() {
+        *slot = Some(request);
+        PENDING_FLAG.store(true, Ordering::Release);
+    }
+}
+
+/// Script thread: performs the queued action, then re-asserts held switches.
+pub fn script_thread_tick(image: usize) {
+    if image == 0 {
+        return;
+    }
+    if PENDING_FLAG.swap(false, Ordering::AcqRel) {
+        let request = match PENDING.lock() {
+            Ok(mut slot) => slot.take(),
+            Err(_) => None,
+        };
+        if let Some(request) = request {
+            let line = run(image, request);
+            crate::scan::log(&format!("extras: {line}"));
+            menu::set_readout("extras.status", line.clone());
+            notify(line);
+        }
+    }
+    expire_timers();
+    hold_move_rate(image);
+    hold_switches(image);
+}
+
+/// Fast run, on every script tick. `SET_PED_MOVE_RATE_OVERRIDE` lasts one frame
+/// in this engine's script API, so a single call at the switch (upstream's way)
+/// was gone before the player took a step. While a rate other than 1x is wanted
+/// it is asked again each tick; once it goes back to 1x it is asked once more.
+fn hold_move_rate(image: usize) {
+    let (fast, rate) = {
+        let menu = menu::global();
+        (menu.toggle("extras.fastrun"), move_rate(&menu))
+    };
+    let want_rate = if fast {
+        rate
+    } else if timed_active(Timed::Sprint) {
+        1.6
+    } else {
+        1.0
+    };
+    let bits = want_rate.to_bits();
+    let normal = 1.0f32.to_bits();
+    if bits == normal && APPLIED_RATE.swap(normal, Ordering::AcqRel) == normal {
+        return;
+    }
+    let Some(ped) = player_ped_ref(image) else {
+        return;
+    };
+    APPLIED_RATE.store(bits, Ordering::Release);
+    let mut args = [ped[0], ped[1], u64::from(bits)];
+    invoke_slots(image, SET_PED_MOVE_RATE_RVA, &mut args, 0);
+}
+
+fn run(image: usize, request: Request) -> String {
+    match request {
+        Request::Heal => heal(image),
+        Request::ClearWanted => clear_wanted(image),
+        Request::Boost => boost(image),
+        Request::Flip => flip(image),
+        Request::ShutDoors => shut_doors(image),
+        Request::KnockWindows => knock_windows(image),
+        Request::TimeScale(scale) => {
+            set_time_scale(image, scale);
+            format!("time scale: {scale:.2}x")
+        }
+        Request::ClearArea(radius) => clear_area(image, radius),
+        Request::ExplodeAhead => explode_ahead(image),
+        Request::ExplodePeds(radius) => explode_peds(image, radius),
+        Request::PopHeads(radius) => pop_heads(image, radius),
+        Request::Timed(kind) => start_timed(kind),
+        Request::RandomWeather => {
+            invoke_slots(image, SET_RANDOM_WEATHER_RVA, &mut [], 0);
+            "chaos: random weather".to_owned()
+        }
+        Request::TeleportWaypoint => teleport_waypoint(image),
+    }
+}
+
+fn heal(image: usize) -> String {
+    let Some(ped) = player_ped_ref(image) else {
+        return "heal: no player ped yet".to_owned();
+    };
+    let mut args = [ped[0], ped[1], 1];
+    let max = invoke_slots(image, GET_ENTITY_MAX_HEALTH_RVA, &mut args, 1)[0] as i32;
+    let health = if max > 0 { max } else { 200 };
+    let mut args = [ped[0], ped[1], health as u64, 0, 0, 0, 0];
+    invoke_slots(image, SET_ENTITY_HEALTH_RVA, &mut args, 0);
+    let mut args = [ped[0], ped[1]];
+    let after = invoke_slots(image, GET_ENTITY_HEALTH_RVA, &mut args, 1)[0];
+    format!("healed to {health} (reads {after})")
+}
+
+fn clear_wanted(image: usize) -> String {
+    let Some(ped) = player_ped_ref(image) else {
+        return "wanted: no player ped yet".to_owned();
+    };
+    let mut args = [ped[0], ped[1]];
+    let before = invoke_slots(image, GET_PLAYER_WANTED_LEVEL_RVA, &mut args, 1)[0];
+    let mut args = [ped[0], ped[1]];
+    invoke_slots(image, CLEAR_PLAYER_WANTED_LEVEL_RVA, &mut args, 0);
+    let mut args = [ped[0], ped[1]];
+    let after = invoke_slots(image, GET_PLAYER_WANTED_LEVEL_RVA, &mut args, 1)[0];
+    format!("wanted {before} -> {after}")
+}
+
+/// `SET_VEHICLE_FORWARD_SPEED` on a vehicle reference (a plane spawned in the air).
+pub(crate) fn set_forward_speed(image: usize, vehicle: [u64; 2], speed: f32) {
+    let mut args = [vehicle[0], vehicle[1], speed.to_bits() as u64, 0];
+    invoke_slots(image, SET_VEHICLE_FORWARD_SPEED_RVA, &mut args, 0);
+}
+
+fn boost(image: usize) -> String {
+    let Some(vehicle) = player_vehicle_guid(image) else {
+        return "boost: get in a vehicle first".to_owned();
+    };
+    let mut args = [vehicle[0], vehicle[1], 40.0f32.to_bits() as u64, 0];
+    invoke_slots(image, SET_VEHICLE_FORWARD_SPEED_RVA, &mut args, 0);
+    "boost: 40 m/s".to_owned()
+}
+
+fn flip(image: usize) -> String {
+    let Some(vehicle) = player_vehicle_guid(image) else {
+        return "flip: get in a vehicle first".to_owned();
+    };
+    let mut args = [vehicle[0], vehicle[1], 1, 0, 0];
+    let ok = invoke_slots(image, SET_VEHICLE_ON_GROUND_RVA, &mut args, 1)[0] & 0xFF;
+    if ok != 0 {
+        "flip: back on its wheels".to_owned()
+    } else {
+        "flip: the game refused".to_owned()
+    }
+}
+
+fn shut_doors(image: usize) -> String {
+    let Some(vehicle) = player_vehicle_guid(image) else {
+        return "doors: get in a vehicle first".to_owned();
+    };
+    let mut args = [vehicle[0], vehicle[1], 1];
+    invoke_slots(image, SET_VEHICLE_DOORS_SHUT_RVA, &mut args, 0);
+    "doors: shut".to_owned()
+}
+
+fn knock_windows(image: usize) -> String {
+    let Some(vehicle) = player_vehicle_guid(image) else {
+        return "windows: get in a vehicle first".to_owned();
+    };
+    for window in 0..6u64 {
+        let mut args = [vehicle[0], vehicle[1], window];
+        invoke_slots(image, REMOVE_VEHICLE_WINDOW_RVA, &mut args, 0);
+    }
+    "windows: knocked out".to_owned()
+}
+
+fn clear_area(image: usize, radius: f32) -> String {
+    let Some(ped) = player_ped_ref(image) else {
+        return "clear area: no player ped yet".to_owned();
+    };
+    let Some(pos) = entity_coords_native(image, ped) else {
+        return "clear area: no position".to_owned();
+    };
+    let mut args = [
+        crate::scriptvm::pack_xy(pos[0], pos[1]),
+        pos[2].to_bits() as u64,
+        radius.to_bits() as u64,
+        CLEAR_AREA_MASK,
+    ];
+    invoke_slots(image, CLEAR_AREA_RVA, &mut args, 0);
+    format!("cleared {radius:.0} m around you")
+}
+
+/// Blows up the peds around the player: an explosion on each within the World page's radius
+/// (at most 16, none within 6 m of the player, so the blasts spare the player). The same
+/// `ADD_EXPLOSION` call as "Explosion ahead".
+/// Pops the heads of the people around the player (`EXPLODE_PED_HEAD`, bound by id; up to 24
+/// within the World page's radius). Does nothing when that native was not found.
+fn pop_heads(image: usize, radius: f32) -> String {
+    if !crate::natives::is_bound("EXPLODE_PED_HEAD") {
+        return "pop heads: EXPLODE_PED_HEAD was not found in this build (scan.log says why)".to_owned();
+    }
+    // The weapon the game credits: a pump shotgun, by its joaat name.
+    let weapon = "weapon_pumpshotgun".bytes().fold(0u32, |mut h, c| {
+        h = h.wrapping_add(u32::from(c));
+        h = h.wrapping_add(h << 10);
+        h ^ (h >> 6)
+    });
+    let weapon = {
+        let mut h = weapon.wrapping_add(weapon << 3);
+        h ^= h >> 11;
+        h.wrapping_add(h << 15)
+    };
+    let mut popped = 0;
+    for ped in crate::pedpool::nearby_peds(image, radius, 24) {
+        let Some(guid) = crate::pedpool::guid_of(image, ped) else {
+            continue;
+        };
+        let mut args = [guid[0], guid[1], u64::from(weapon)];
+        if crate::natives::call(image, "EXPLODE_PED_HEAD", &mut args, 0).is_some() {
+            popped += 1;
+        }
+    }
+    format!("pop heads: {popped} within {radius:.0} m")
+}
+
+fn explode_peds(image: usize, radius: f32) -> String {
+    let targets = crate::pedpool::nearby_ped_positions(image, radius, 6.0, 16);
+    if targets.is_empty() {
+        return format!("blow up peds: nobody between 6 m and {radius:.0} m");
+    }
+    for at in &targets {
+        let mut args = [
+            crate::scriptvm::pack_xy(at[0], at[1]),
+            at[2].to_bits() as u64,
+            0,
+            1.0f32.to_bits() as u64,
+            1,
+            0,
+            1.0f32.to_bits() as u64,
+        ];
+        invoke_slots(image, ADD_EXPLOSION_RVA, &mut args, 0);
+    }
+    format!("blow up peds: {} within {radius:.0} m", targets.len())
+}
+
+fn explode_ahead(image: usize) -> String {
+    let Some(ped) = player_ped_ref(image) else {
+        return "strike: no player ped yet".to_owned();
+    };
+    let Some(pos) = entity_coords_native(image, ped) else {
+        return "strike: no position".to_owned();
+    };
+    let mut args = [ped[0], ped[1]];
+    let forward = invoke_slots(image, GET_ENTITY_FORWARD_RVA, &mut args, 2);
+    let fx = f32::from_bits(forward[0] as u32);
+    let fy = f32::from_bits((forward[0] >> 32) as u32);
+    let len = (fx * fx + fy * fy).sqrt();
+    let (dx, dy) = if len > 0.01 {
+        (fx / len * 12.0, fy / len * 12.0)
+    } else {
+        (12.0, 0.0)
+    };
+    let at = [pos[0] + dx, pos[1] + dy, pos[2]];
+    let mut args = [
+        crate::scriptvm::pack_xy(at[0], at[1]),
+        at[2].to_bits() as u64,
+        0,
+        1.0f32.to_bits() as u64,
+        1,
+        0,
+        1.0f32.to_bits() as u64,
+    ];
+    invoke_slots(image, ADD_EXPLOSION_RVA, &mut args, 0);
+    "air strike: 12 m ahead".to_owned()
+}
+
+fn teleport_waypoint(image: usize) -> String {
+    let Some(marker) = waypoint_coords(image) else {
+        return "teleport: no map waypoint set".to_owned();
+    };
+    let Some(ped) = player_ped_ref(image) else {
+        return "teleport: no player ped yet".to_owned();
+    };
+    let target = [marker[0], marker[1], marker[2].max(30.0)];
+    warp_entity_ref_no_offset(image, ped, target);
+    format!("teleported to {:.0}, {:.0}", target[0], target[1])
+}
+
+fn set_time_scale(image: usize, scale: f32) {
+    APPLIED_SCALE.store(scale.to_bits(), Ordering::Release);
+    let mut args = [scale.to_bits() as u64];
+    invoke_slots(image, SET_TIME_SCALE_RVA, &mut args, 0);
+}
+
+fn start_timed(kind: Timed) -> String {
+    let seconds = match kind {
+        Timed::God => 30,
+        Timed::Invisible => 20,
+        Timed::Sprint => 30,
+    };
+    let until = Instant::now() + Duration::from_secs(seconds);
+    if let Ok(mut timers) = TIMERS.lock() {
+        timers.retain(|(running, _)| *running != kind);
+        timers.push((kind, until));
+    }
+    let name = match kind {
+        Timed::God => "god mode",
+        Timed::Invisible => "invisible",
+        Timed::Sprint => "super sprint",
+    };
+    format!("chaos: {name} for {seconds} s")
+}
+
+fn expire_timers() {
+    let Ok(mut timers) = TIMERS.lock() else {
+        return;
+    };
+    let now = Instant::now();
+    timers.retain(|(_, until)| *until > now);
+}
+
+fn timed_active(kind: Timed) -> bool {
+    let Ok(timers) = TIMERS.lock() else {
+        return false;
+    };
+    timers.iter().any(|(running, _)| *running == kind)
+}
+
+/// Re-asserts every switch that is on. Skipped unless [`HOLD_EVERY`] passed, so
+/// a quiet frame costs one lock and no native calls.
+fn hold_switches(image: usize) {
+    {
+        let Ok(mut last) = LAST_HOLD.lock() else {
+            return;
+        };
+        let now = Instant::now();
+        if let Some(at) = *last
+            && now.duration_since(at) < HOLD_EVERY
+        {
+            return;
+        }
+        *last = Some(now);
+    }
+    let Some(ped) = player_ped_ref(image) else {
+        return;
+    };
+    let (autoheal, never, hidden, fast, rate) = {
+        let menu = menu::global();
+        (
+            menu.toggle("extras.autoheal"),
+            menu.toggle("extras.wanted.never"),
+            menu.toggle("extras.invisible"),
+            menu.toggle("extras.fastrun"),
+            move_rate(&menu),
+        )
+    };
+
+    if autoheal {
+        let mut args = [ped[0], ped[1], 1];
+        let max = invoke_slots(image, GET_ENTITY_MAX_HEALTH_RVA, &mut args, 1)[0] as i32;
+        let mut args = [ped[0], ped[1]];
+        let health = invoke_slots(image, GET_ENTITY_HEALTH_RVA, &mut args, 1)[0] as i32;
+        if max > 0 && health < max {
+            let mut args = [ped[0], ped[1], max as u64, 0, 0, 0, 0];
+            invoke_slots(image, SET_ENTITY_HEALTH_RVA, &mut args, 0);
+        }
+    }
+
+    if never {
+        if !NEVER_WANTED.swap(true, Ordering::AcqRel) {
+            let mut args = [0];
+            invoke_slots(image, SET_MAX_WANTED_LEVEL_RVA, &mut args, 0);
+        }
+        let mut args = [ped[0], ped[1]];
+        let wanted = invoke_slots(image, GET_PLAYER_WANTED_LEVEL_RVA, &mut args, 1)[0];
+        if wanted > 0 {
+            let mut args = [ped[0], ped[1]];
+            invoke_slots(image, CLEAR_PLAYER_WANTED_LEVEL_RVA, &mut args, 0);
+        }
+    } else if NEVER_WANTED.swap(false, Ordering::AcqRel) {
+        let mut args = [5];
+        invoke_slots(image, SET_MAX_WANTED_LEVEL_RVA, &mut args, 0);
+    }
+
+    let want_visible = !(hidden || timed_active(Timed::Invisible));
+    let visible_bit = u32::from(want_visible);
+    if APPLIED_VISIBLE.load(Ordering::Acquire) != visible_bit {
+        APPLIED_VISIBLE.store(visible_bit, Ordering::Release);
+        let mut args = [ped[0], ped[1], u64::from(want_visible)];
+        invoke_slots(image, SET_ENTITY_VISIBLE_RVA, &mut args, 0);
+    }
+
+    let want_god = timed_active(Timed::God);
+    if APPLIED_GOD.load(Ordering::Acquire) != want_god {
+        APPLIED_GOD.store(want_god, Ordering::Release);
+        let mut args = [ped[0], ped[1], u64::from(want_god)];
+        invoke_slots(image, SET_ENTITY_INVINCIBLE_RVA, &mut args, 0);
+    }
+
+    // Fast run is held every script tick (`hold_move_rate`), not here.
+    let _ = (fast, rate);
+
+    if menu::toggle("extras.timescale.hold") {
+        let scale = {
+            let menu = menu::global();
+            time_scale(&menu)
+        };
+        if APPLIED_SCALE.load(Ordering::Acquire) != scale.to_bits() {
+            set_time_scale(image, scale);
+        }
+    }
+
+    if let Some(vehicle) = player_vehicle_guid(image) {
+        let (invincible, tyres) = {
+            let menu = menu::global();
+            (
+                menu.toggle("extras.vehicle.invincible"),
+                menu.toggle("extras.vehicle.tyres"),
+            )
+        };
+        if invincible {
+            let mut args = [vehicle[0], vehicle[1], 1];
+            invoke_slots(image, SET_ENTITY_INVINCIBLE_RVA, &mut args, 0);
+        }
+        if tyres {
+            let mut args = [vehicle[0], vehicle[1], 0];
+            invoke_slots(image, SET_VEHICLE_TYRES_CAN_BURST_RVA, &mut args, 0);
+        }
+    }
+}
+
+/// The menu entry descriptions for this module's items.
+pub fn describe(entry: &Entry) -> Option<&'static str> {
+    Some(match entry {
+        Entry::Readout("extras.status") => "What the last player or wanted action did",
+        Entry::Action("extras.heal") => "Full health; gets you up if you are down",
+        Entry::Toggle("extras.autoheal") => "Puts your health back to maximum when it drops",
+        Entry::Action("extras.wanted.clear") => "Clears the stars you have now",
+        Entry::Toggle("extras.wanted.never") => "Clears new stars and caps the wanted level at zero",
+        Entry::Toggle("extras.invisible") => "Your character stops being drawn",
+        Entry::Choice("extras.moverate") => "How fast the fast-run switch moves you",
+        Entry::Toggle("extras.fastrun") => "Sprint, swim and walk faster than normal",
+        Entry::Readout("extras.vehicle.status") => "What the last vehicle tool did",
+        Entry::Action("extras.vehicle.boost") => "Shoots the vehicle you are in forward at 40 m/s",
+        Entry::Action("extras.vehicle.flip") => "Puts the vehicle back on its wheels",
+        Entry::Toggle("extras.vehicle.invincible") => "The vehicle you are in takes no damage",
+        Entry::Toggle("extras.vehicle.tyres") => "Tyres can no longer burst",
+        Entry::Action("extras.vehicle.doors") => "Shuts every door of the vehicle you are in",
+        Entry::Action("extras.vehicle.windows") => {
+            "Knocks the windows out of the vehicle you are in"
+        }
+        Entry::Readout("extras.world.status") => "What the last world action did",
+        Entry::Choice("extras.timescale") => "How fast the game runs; 1x is normal",
+        Entry::Action("extras.timescale.apply") => "Sets the game speed to the chosen value",
+        Entry::Toggle("extras.timescale.hold") => "Keeps re-applying the chosen game speed",
+        Entry::Choice("extras.radius") => "How far clear area and the sweep reach",
+        Entry::Action("extras.area.clear") => "Removes the traffic and people around you",
+        Entry::Action("extras.explode.ahead") => {
+            "Sets off an explosion twelve metres in front of you"
+        }
+        Entry::Readout("extras.chaos.status") => "What the last chaos effect did",
+        Entry::Action("extras.chaos.heal") => "Full heal, one press",
+        Entry::Action("extras.chaos.god") => "No damage for thirty seconds",
+        Entry::Action("extras.chaos.invisible") => "Invisible for twenty seconds",
+        Entry::Action("extras.chaos.sprint") => "Super sprint for thirty seconds",
+        Entry::Action("extras.chaos.strike") => "Air strike twelve metres ahead",
+        Entry::Action("extras.chaos.sweep") => "Clears the area at the chosen radius",
+        Entry::Action("extras.chaos.wanted") => "Cops forgive you: stars cleared",
+        Entry::Action("extras.chaos.weather") => "Lets the title pick new weather",
+        Entry::Action("extras.chaos.teleport") => "Warp to the map waypoint",
+        _ => return None,
+    })
+}
