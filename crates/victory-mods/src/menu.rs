@@ -1187,6 +1187,9 @@ fn label(entry: &Entry) -> String {
         "extras.explode.ahead" => "Explosion ahead",
         "extras.explode.peds" => "Blow up nearby peds",
         "extras.pop.heads" => "Pop heads nearby",
+        "extras.pop.cycle" => "Pop heads: next weapon",
+        "extras.cars.drop" => "Drop cars on people",
+        "extras.pop.weapon" => "Pop heads weapon",
         "extras.peds.kill" => "Kill everyone nearby",
         "extras.cars.launch" => "Launch nearby cars",
         "extras.cars.explode" => "Blow up nearby cars",
@@ -1790,6 +1793,8 @@ pub fn install_default() {
         Page::new("Mayhem")
             .with(Entry::Choice("extras.radius"))
             .with(Entry::Action("extras.pop.heads"))
+            .with(Entry::Action("extras.pop.cycle"))
+            .with(Entry::Readout("extras.pop.weapon"))
             .with(Entry::Action("extras.peds.kill"))
             .with(Entry::Action("extras.explode.peds"))
             .with(Entry::Action("extras.peds.bring"))

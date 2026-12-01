@@ -72,6 +72,8 @@ enum Request {
     ExplodeAhead,
     ExplodePeds(f32),
     PopHeads(f32),
+    NextPopWeapon,
+    DropCars(f32),
     LaunchMe,
     LaunchCars(f32),
     ExplodeCars(f32),
@@ -267,6 +269,10 @@ pub fn tick() {
             request = Some(Request::ExplodeCars(radius_choice(&menu)));
         } else if menu.take_action("extras.peds.kill") {
             request = Some(Request::KillPeds(radius_choice(&menu)));
+        } else if menu.take_action("extras.cars.drop") {
+            request = Some(Request::DropCars(radius_choice(&menu)));
+        } else if menu.take_action("extras.pop.cycle") {
+            request = Some(Request::NextPopWeapon);
         } else if menu.take_action("extras.pop.heads") {
             request = Some(Request::PopHeads(radius_choice(&menu)));
         } else if menu.take_action("extras.explode.peds") {
@@ -418,6 +424,8 @@ fn run(image: usize, request: Request) -> String {
         Request::ExplodeAhead => explode_ahead(image),
         Request::ExplodePeds(radius) => explode_peds(image, radius),
         Request::PopHeads(radius) => pop_heads(image, radius),
+        Request::NextPopWeapon => next_pop_weapon(image),
+        Request::DropCars(radius) => drop_cars_on_people(image, radius),
         Request::LaunchMe => launch_me(image),
         Request::LaunchCars(radius) => launch_cars(image, radius),
         Request::ExplodeCars(radius) => explode_cars(image, radius),
@@ -590,6 +598,23 @@ fn rain_people(image: usize, radius: f32) -> String {
     format!("rain people: {} within {radius:.0} m", people.len())
 }
 
+/// Drops a nearby car onto each person around the player: 8 m above them, sent down at 30 m/s.
+/// Gore in this game comes from impacts (hard crashes and close shotgun hits), not from a
+/// kill call, so this crashes a car into each of them. Only cars are moved.
+#[allow(dead_code)]
+fn drop_cars_on_people(image: usize, radius: f32) -> String {
+    let people = people_near(image, radius, 12);
+    if people.is_empty() {
+        return format!("drop cars: nobody within {radius:.0} m");
+    }
+    let cars = crate::pedpool::nearby_vehicle_targets(image, radius.max(80.0) * 1.5, people.len());
+    for ((_, at), (car, _)) in people.iter().zip(cars.iter()) {
+        warp_entity_ref_no_offset(image, *car, [at[0], at[1], at[2] + 8.0]);
+        crate::pedpool::set_velocity(image, *car, [0.0, 0.0, -30.0]);
+    }
+    format!("drop cars: {} cars on {} people", cars.len().min(people.len()), people.len())
+}
+
 /// Brings the people around the player into a ring 3 m around the player.
 fn bring_people(image: usize, radius: f32) -> String {
     let Some(me) = player_ped_ref(image) else {
@@ -664,6 +689,32 @@ fn kill_peds(image: usize, radius: f32) -> String {
     format!("kill nearby: {killed} within {radius:.0} m")
 }
 
+/// Which carried weapon Pop heads credits (`extras.pop.cycle` steps it). The game picks how
+/// a head death looks from the weapon: credited to a pistol the ped just drops; the shotgun's
+/// id in this game is not known, so the player steps through what they carry.
+static POP_WEAPON: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The weapon Pop heads uses now, and its place among those carried.
+fn pop_weapon(image: usize) -> Option<(u32, usize, usize)> {
+    let carried = crate::weapons::carried_weapons(image);
+    if carried.is_empty() {
+        return None;
+    }
+    let at = POP_WEAPON.load(std::sync::atomic::Ordering::Relaxed) % carried.len();
+    Some((carried[at], at + 1, carried.len()))
+}
+
+/// Steps Pop heads to the next carried weapon and shows it.
+fn next_pop_weapon(image: usize) -> String {
+    POP_WEAPON.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let line = match pop_weapon(image) {
+        Some((hash, at, of)) => format!("weapon {at} of {of} (0x{hash:08X})"),
+        None => "no weapons carried: give a loadout first".to_owned(),
+    };
+    menu::set_readout("extras.pop.weapon", line.clone());
+    format!("pop heads: {line}")
+}
+
 fn pop_heads(image: usize, radius: f32) -> String {
     if !crate::natives::is_bound("EXPLODE_PED_HEAD") {
         return "pop heads: EXPLODE_PED_HEAD was not found in this build (scan.log says why)".to_owned();
@@ -681,7 +732,8 @@ fn pop_heads(image: usize, radius: f32) -> String {
     };
     // The weapon the player carries: a weapon id the game knows. The pump shotgun's hash
     // (a name from older games) did nothing.
-    let weapon = crate::weapons::player_best_weapon(image).unwrap_or(weapon);
+    let weapon = pop_weapon(image).map(|w| w.0).or_else(|| crate::weapons::player_best_weapon(image)).unwrap_or(weapon);
+    crate::scan::log(&format!("pop heads: crediting weapon 0x{weapon:08X}"));
     let mut popped = 0;
     for ped in crate::pedpool::nearby_peds(image, radius, 24) {
         let Some(guid) = crate::pedpool::guid_of(image, ped) else {

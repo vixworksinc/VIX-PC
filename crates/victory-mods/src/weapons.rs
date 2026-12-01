@@ -584,6 +584,11 @@ fn present_weapon_hashes(image: usize) -> Vec<u32> {
         .collect()
 }
 
+/// The weapons the player carries, from the shipped scripts' list (`KNOWN_WEAPONS`).
+pub(crate) fn carried_weapons(image: usize) -> Vec<u32> {
+    present_weapon_hashes(image)
+}
+
 fn weapon_list(hashes: &[u32]) -> String {
     hashes
         .iter()
