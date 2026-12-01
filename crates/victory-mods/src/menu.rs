@@ -1198,6 +1198,8 @@ fn label(entry: &Entry) -> String {
         "extras.cars.explode" => "Blow up nearby cars",
         "extras.launch.me" => "Launch my vehicle",
         "extras.ring" => "Explosion ring",
+        "extras.boom.type" => "Explosion type",
+        "extras.boom.power" => "Explosion power",
         "extras.peds.hide" => "Hide nearby people",
         "extras.peds.show" => "Show nearby people",
         "extras.cars.repairall" => "Repair all nearby cars",
@@ -1311,6 +1313,8 @@ fn hint(entry: &Entry) -> &'static str {
     }
     match entry {
         Entry::Action("extras.gangwar") => "Your squad of 3 against 4 armed enemies (your saved model, or random people)",
+        Entry::Choice("extras.boom.type") => "Which kind of blast every explosion here makes; try others for gore",
+        Entry::Choice("extras.boom.power") => "How strong every explosion here is",
         Entry::Submenu("Mayhem") => "Everything that hits the people and cars around you",
         Entry::Submenu("Player") => "God mode, fly, teleport, invisible, health, wanted level, fast run",
         Entry::Submenu("Menu Settings") => "This panel: look, overlay, profiles, config, diagnostics",
@@ -1805,6 +1809,8 @@ pub fn install_default() {
         Page::new("Mayhem")
             .with(Entry::Action("extras.gangwar"))
             .with(Entry::Choice("extras.radius"))
+            .with(Entry::Choice("extras.boom.type"))
+            .with(Entry::Choice("extras.boom.power"))
             .with(Entry::Action("extras.pop.heads"))
             .with(Entry::Action("extras.pop.cycle"))
             .with(Entry::Readout("extras.pop.weapon"))

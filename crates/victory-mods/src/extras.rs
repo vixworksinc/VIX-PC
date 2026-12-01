@@ -184,6 +184,8 @@ pub fn install(menu: &mut menu::Menu) {
             .with(Entry::Note("timed effects run for 20-30 s and then switch off")),
     );
     menu.set_options("extras.moverate", MOVE_RATES);
+    menu.set_options("extras.boom.type", BOOM_TYPES);
+    menu.set_options("extras.boom.power", &["1x", "3x", "10x"]);
     menu.set_options("extras.timescale", TIME_SCALES);
     menu.set_options("extras.radius", RADII);
     menu.set_choice("extras.moverate", "1.5x");
@@ -870,11 +872,11 @@ fn explosion_ring(image: usize) -> String {
         let mut args = [
             crate::scriptvm::pack_xy(c[0] + a.cos() * 12.0, c[1] + a.sin() * 12.0),
             c[2].to_bits() as u64,
-            0,
-            1.0f32.to_bits() as u64,
-            1,
-            0,
-            1.0f32.to_bits() as u64,
+            boom_type(),
+            boom_power().to_bits() as u64,
+             1,
+             0,
+             1.0f32.to_bits() as u64,
         ];
         invoke_slots(image, ADD_EXPLOSION_RVA, &mut args, 0);
     }
@@ -995,11 +997,11 @@ fn explode_cars(image: usize, radius: f32) -> String {
         let mut args = [
             crate::scriptvm::pack_xy(at[0], at[1]),
             at[2].to_bits() as u64,
-            0,
-            1.0f32.to_bits() as u64,
-            1,
-            0,
-            1.0f32.to_bits() as u64,
+            boom_type(),
+            boom_power().to_bits() as u64,
+             1,
+             0,
+             1.0f32.to_bits() as u64,
         ];
         invoke_slots(image, ADD_EXPLOSION_RVA, &mut args, 0);
     }
@@ -1087,11 +1089,11 @@ fn explode_peds(image: usize, radius: f32) -> String {
         let mut args = [
             crate::scriptvm::pack_xy(at[0], at[1]),
             at[2].to_bits() as u64,
-            0,
-            1.0f32.to_bits() as u64,
-            1,
-            0,
-            1.0f32.to_bits() as u64,
+            boom_type(),
+            boom_power().to_bits() as u64,
+             1,
+             0,
+             1.0f32.to_bits() as u64,
         ];
         invoke_slots(image, ADD_EXPLOSION_RVA, &mut args, 0);
     }
@@ -1119,11 +1121,11 @@ fn explode_ahead(image: usize) -> String {
     let mut args = [
         crate::scriptvm::pack_xy(at[0], at[1]),
         at[2].to_bits() as u64,
-        0,
-        1.0f32.to_bits() as u64,
-        1,
-        0,
-        1.0f32.to_bits() as u64,
+        boom_type(),
+        boom_power().to_bits() as u64,
+         1,
+         0,
+         1.0f32.to_bits() as u64,
     ];
     invoke_slots(image, ADD_EXPLOSION_RVA, &mut args, 0);
     "air strike: 12 m ahead".to_owned()
@@ -1325,4 +1327,25 @@ pub fn describe(entry: &Entry) -> Option<&'static str> {
         Entry::Action("extras.chaos.teleport") => "Warp to the map waypoint",
         _ => return None,
     })
+}
+
+/// Explosion types to try (Mayhem > Explosion type). Each type has its own settings in the
+/// game, among them whether it dismembers; type 0 only burns and kills.
+const BOOM_TYPES: &[&str] = &[
+    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20",
+    "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39",
+];
+
+/// The explosion type every Mayhem explosion uses.
+fn boom_type() -> u64 {
+    menu::choice("extras.boom.type").and_then(|s| s.parse().ok()).unwrap_or(0)
+}
+
+/// The power every Mayhem explosion uses.
+fn boom_power() -> f32 {
+    match menu::choice("extras.boom.power") {
+        Some("3x") => 3.0,
+        Some("10x") => 10.0,
+        _ => 1.0,
+    }
 }
