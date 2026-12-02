@@ -274,3 +274,38 @@ pub(crate) fn first_reads(name: &str) -> bool {
     let hashes = hashes();
     !hashes.is_empty() && hashes.iter().any(|h| name.contains(h.as_str())) && LOGGED.fetch_add(1, Ordering::Relaxed) < 6
 }
+
+/// Logs the draw state a tested program's host pipeline is made with.
+pub(crate) fn note_state(
+    name: &str,
+    d: &windows::Win32::Graphics::Direct3D12::D3D12_GRAPHICS_PIPELINE_STATE_DESC,
+    depth_bounds: bool,
+) {
+    let hashes = hashes();
+    if hashes.is_empty() || !hashes.iter().any(|h| name.contains(h.as_str())) {
+        return;
+    }
+    let z = &d.DepthStencilState;
+    let r = &d.RasterizerState;
+    let b = &d.BlendState.RenderTarget[0];
+    tracing::info!(
+        pipeline = name,
+        depth = z.DepthEnable.as_bool(),
+        depth_write = z.DepthWriteMask.0,
+        depth_func = z.DepthFunc.0,
+        stencil = z.StencilEnable.as_bool(),
+        stencil_read_mask = z.StencilReadMask,
+        front_stencil = ?(z.FrontFace.StencilFunc.0, z.FrontFace.StencilPassOp.0, z.FrontFace.StencilFailOp.0, z.FrontFace.StencilDepthFailOp.0),
+        back_stencil = ?(z.BackFace.StencilFunc.0, z.BackFace.StencilPassOp.0, z.BackFace.StencilFailOp.0, z.BackFace.StencilDepthFailOp.0),
+        depth_bounds,
+        cull = r.CullMode.0,
+        depth_clip = r.DepthClipEnable.as_bool(),
+        conservative = r.ConservativeRaster.0,
+        dsv_format = d.DSVFormat.0,
+        targets = d.NumRenderTargets,
+        rt0_format = d.RTVFormats[0].0,
+        blend = b.BlendEnable.as_bool(),
+        write_mask = b.RenderTargetWriteMask,
+        "A/B: the draw state of a program tested"
+    );
+}

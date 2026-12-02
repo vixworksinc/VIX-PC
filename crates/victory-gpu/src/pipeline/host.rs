@@ -748,6 +748,11 @@ impl HostPipeline {
             SampleDesc: g.samples,
             ..Default::default()
         };
+        crate::abskip::note_state(
+            &format!("{shaders:?}"),
+            &desc,
+            depth_bounds,
+        );
         // A pipeline with the geometry stage has a name of its own in the
         // library; the others keep theirs.
         let name = |gs: Option<&Vec<u8>>| match gs {
