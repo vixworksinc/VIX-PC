@@ -1439,6 +1439,9 @@ fn finish_spawn(image: usize, active: &mut ActiveSpawn, made: [u64; 2]) -> Strin
                     .is_some(),
                     _ => false,
                 };
+                // On the player's side: shot at, the driver gets out and fights back.
+                crate::extras::ready_to_fight(image, made);
+                crate::extras::note_ally(made);
                 crate::scan::log(&format!("convoy: driver {:016x}:{:016x} in car {:016x}:{:016x}, escort {escorting}", made[0], made[1], car[0], car[1]));
                 format!("{msg}, driving a convoy car with {loadout}{}", if escorting { ", following you" } else { " (escort function not found)" })
             }
@@ -1447,22 +1450,13 @@ fn finish_spawn(image: usize, active: &mut ActiveSpawn, made: [u64; 2]) -> Strin
     } else {
         msg
     };
-    // An enemy (gang war): armed, then told to fight the player (TASK_COMBAT_PED, bound by
-    // id); the player's bodyguards answer it.
+    // An enemy (gang war): armed and noted. It is told to fight only when the whole war
+    // starts (`extras::fight_tick`), in the same moment as the bodyguards: told here, it got
+    // the first shots while the rest were still being made.
     let msg = if matches!(active.kind, SpawnKind::Ped) && HOSTILE_NEXT_PED.swap(false, Ordering::AcqRel) {
         let loadout = crate::weapons::arm_ped(image, made);
         crate::extras::note_enemy(made);
-        let fights = match crate::pedpool::player_ped_ref(image) {
-            Some(me) if crate::natives::is_bound("TASK_COMBAT_PED") => crate::natives::call(
-                image,
-                "TASK_COMBAT_PED",
-                &mut [made[0], made[1], me[0], me[1], 0, 0, 0, 0],
-                0,
-            )
-            .is_some(),
-            _ => false,
-        };
-        format!("{msg}, enemy armed with {loadout}{}", if fights { ", attacking you" } else { " (combat function not found)" })
+        format!("{msg}, enemy armed with {loadout}, waiting for the fight to start")
     } else {
         msg
     };

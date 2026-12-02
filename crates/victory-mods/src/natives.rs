@@ -158,6 +158,13 @@ const BY_ID: &[(&str, u64)] = &[
     ("TASK_COMBAT_PED", 0xF845_3B7B_0E99_1B7B),
     ("TASK_VEHICLE_ESCORT", 0xA0CF_DBFF_F059_1B48),
     ("SHOOT_SINGLE_BULLET_BETWEEN_COORDS", 0x389F_90D3_7989_AB34),
+    // Allies who fight back (bodyguards, escort drivers): who hurt them, out of the car.
+    ("HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY", 0xEEBC_5379_8491_8413),
+    ("CLEAR_ENTITY_LAST_DAMAGE_ENTITY", 0xB231_02F0_44E6_5382),
+    ("IS_ENTITY_DEAD", 0x18AF_B445_82A4_E077),
+    ("TASK_LEAVE_ANY_VEHICLE", 0xC090_DDB8_AFB2_AB20),
+    ("SET_PED_KEEP_TASK", 0xF043_FD10_68E2_C789),
+    ("SET_PED_COMBAT_ATTRIBUTES", 0xF86A_1FE6_6088_6B8C),
 ];
 
 /// The image's executable sections, as (start, end) addresses.

@@ -463,6 +463,7 @@ static EXPECT_SINCE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::M
 
 pub(crate) fn note_guard(guid: [u64; 2]) {
     FIGHTERS.lock().unwrap_or_else(|e| e.into_inner()).0.push(guid);
+    note_ally(guid);
 }
 
 pub(crate) fn note_enemy(guid: [u64; 2]) {
@@ -511,15 +512,25 @@ fn fight_tick(image: usize) {
     let combat = |who: [u64; 2], target: [u64; 2]| {
         crate::natives::call(image, "TASK_COMBAT_PED", &mut [who[0], who[1], target[0], target[1], 0, 0, 0, 0], 0).is_some()
     };
+    // Both sides get their order in the same moment, with the game's own health and aim:
+    // nobody has an edge. Each side spreads over the other (the enemies over the player
+    // when there are no bodyguards).
     let mut ordered = 0;
-    for enemy in &enemies {
-        crate::weapons::equip_best(image, *enemy);
-        ordered += usize::from(combat(*enemy, me));
-    }
-    for (i, guard) in guards.iter().enumerate() {
+    for guard in &guards {
+        ready_to_fight(image, *guard);
         crate::weapons::equip_best(image, *guard);
-        if !enemies.is_empty() {
+    }
+    for enemy in &enemies {
+        ready_to_fight(image, *enemy);
+        crate::weapons::equip_best(image, *enemy);
+    }
+    for i in 0..guards.len().max(enemies.len()) {
+        if let (Some(guard), false) = (guards.get(i), enemies.is_empty()) {
             ordered += usize::from(combat(*guard, enemies[i % enemies.len()]));
+        }
+        if let Some(enemy) = enemies.get(i) {
+            let target = if guards.is_empty() { me } else { guards[i % guards.len()] };
+            ordered += usize::from(combat(*enemy, target));
         }
     }
     let line = format!("gang war: fight on, {} bodyguards against {} enemies ({ordered} orders given)", guards.len(), enemies.len());
@@ -582,6 +593,141 @@ fn convoy_tick(image: usize) {
     } else {
         crate::scan::log("convoy: its car was not made; no driver");
     }
+}
+
+/// People on the player's side (bodyguards, escort drivers) and their health when last
+/// looked at: one who loses health fights back at whoever hurt them, out of the car first.
+static ALLIES: std::sync::Mutex<Vec<([u64; 2], i32)>> = std::sync::Mutex::new(Vec::new());
+/// Fight orders waiting for an ally to get out of a car: (ally, target, when).
+static PENDING_FIGHTS: std::sync::Mutex<Vec<([u64; 2], [u64; 2], std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
+
+/// Puts `guid` on the player's side: it fights back when hurt (and, in a car, gets out
+/// to do it).
+pub(crate) fn note_ally(guid: [u64; 2]) {
+    let mut allies = ALLIES.lock().unwrap_or_else(|e| e.into_inner());
+    if !allies.iter().any(|a| a.0 == guid) {
+        allies.push((guid, i32::MAX));
+    }
+}
+
+/// Allowed to leave a vehicle and shoot from one, always fights back, and kept on its
+/// task. Health, aim and skill stay the game's own: nobody gets an edge.
+pub(crate) fn ready_to_fight(image: usize, ped: [u64; 2]) {
+    use crate::natives::{call, is_bound};
+    // The same skill bodyguards are given (make_bodyguard), so both sides match.
+    if is_bound("SET_PED_COMBAT_ABILITY") {
+        call(image, "SET_PED_COMBAT_ABILITY", &mut [ped[0], ped[1], 2], 0);
+    }
+    if is_bound("SET_PED_COMBAT_ATTRIBUTES") {
+        // 2: can shoot from a vehicle; 3: can leave a vehicle; 46: always fights.
+        for attribute in [2u64, 3, 46] {
+            call(image, "SET_PED_COMBAT_ATTRIBUTES", &mut [ped[0], ped[1], attribute, 1], 0);
+        }
+    }
+    if is_bound("SET_PED_KEEP_TASK") {
+        call(image, "SET_PED_KEEP_TASK", &mut [ped[0], ped[1], 1], 0);
+    }
+}
+
+/// Every half second: an ally who lost health finds who hurt them among the gang war's
+/// enemies and the people within 60 m, gets out of a car if in one, and fights them.
+fn defend_tick(image: usize) {
+    use crate::natives::{call, is_bound};
+    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    {
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(500)) {
+            return;
+        }
+        *last = Some(std::time::Instant::now());
+    }
+    let combat = |who: [u64; 2], target: [u64; 2]| {
+        call(image, "TASK_COMBAT_PED", &mut [who[0], who[1], target[0], target[1], 0, 0, 0, 0], 0).is_some()
+    };
+    // Fight orders whose ally has had time to get out of the car.
+    {
+        let mut pending = PENDING_FIGHTS.lock().unwrap_or_else(|e| e.into_inner());
+        let now = std::time::Instant::now();
+        pending.retain(|&(ally, target, when)| {
+            if now < when {
+                return true;
+            }
+            crate::weapons::equip_best(image, ally);
+            combat(ally, target);
+            false
+        });
+    }
+    let mut allies = std::mem::take(&mut *ALLIES.lock().unwrap_or_else(|e| e.into_inner()));
+    if allies.is_empty() || !is_bound("HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY") || !is_bound("TASK_COMBAT_PED") {
+        let mut kept = ALLIES.lock().unwrap_or_else(|e| e.into_inner());
+        kept.append(&mut allies);
+        return;
+    }
+    let me = player_ped_ref(image);
+    let dead = |ped: [u64; 2]| {
+        is_bound("IS_ENTITY_DEAD") && call(image, "IS_ENTITY_DEAD", &mut [ped[0], ped[1]], 1).is_some_and(|r| r[0] & 0xFF != 0)
+    };
+    let ally_ids: Vec<[u64; 2]> = allies.iter().map(|a| a.0).collect();
+    allies.retain(|a| !dead(a.0));
+    // Who could have done it, made once per look: the gang war's enemies first, then the
+    // people around (references only for these few).
+    let mut suspects: Option<Vec<[u64; 2]>> = None;
+    for (ally, last_health) in allies.iter_mut() {
+        let mut args = [ally[0], ally[1]];
+        let health = invoke_slots(image, GET_ENTITY_HEALTH_RVA, &mut args, 1)[0] as i32;
+        let hurt = health < *last_health;
+        *last_health = health;
+        if !hurt {
+            continue;
+        }
+        let list = suspects.get_or_insert_with(|| {
+            let mut list = FIGHTERS.lock().unwrap_or_else(|e| e.into_inner()).1.clone();
+            for ped in crate::pedpool::nearby_peds(image, 60.0, 16) {
+                if let Some(guid) = crate::pedpool::guid_of(image, ped)
+                    && Some(guid) != me
+                    && !ally_ids.contains(&guid)
+                    && !list.contains(&guid)
+                {
+                    list.push(guid);
+                }
+            }
+            list
+        });
+        let attacker = list.iter().copied().find(|s| {
+            !dead(*s)
+                && call(image, "HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY", &mut [ally[0], ally[1], s[0], s[1], 1, 1], 1)
+                    .is_some_and(|r| r[0] & 0xFF != 0)
+        });
+        if is_bound("CLEAR_ENTITY_LAST_DAMAGE_ENTITY") {
+            call(image, "CLEAR_ENTITY_LAST_DAMAGE_ENTITY", &mut [ally[0], ally[1]], 0);
+        }
+        let Some(attacker) = attacker else {
+            continue;
+        };
+        let in_car = call(image, "IS_PED_IN_ANY_VEHICLE", &mut [ally[0], ally[1], 0], 1).is_some_and(|r| r[0] & 0xFF != 0);
+        if in_car && is_bound("TASK_LEAVE_ANY_VEHICLE") {
+            call(image, "TASK_LEAVE_ANY_VEHICLE", &mut [ally[0], ally[1], 0, 0], 0);
+            PENDING_FIGHTS.lock().unwrap_or_else(|e| e.into_inner()).push((
+                *ally,
+                attacker,
+                std::time::Instant::now() + std::time::Duration::from_millis(1500),
+            ));
+        } else {
+            crate::weapons::equip_best(image, *ally);
+            combat(*ally, attacker);
+        }
+        crate::scan::log(&format!(
+            "ally {:016x}:{:016x} hurt by {:016x}:{:016x}: fights back{}",
+            ally[0],
+            ally[1],
+            attacker[0],
+            attacker[1],
+            if in_car { " (out of the car first)" } else { "" }
+        ));
+    }
+    let mut kept = ALLIES.lock().unwrap_or_else(|e| e.into_inner());
+    allies.append(&mut kept);
+    *kept = allies;
 }
 /// One explosion at `at`, with the Mayhem page's explosion type and power.
 fn boom_at(image: usize, at: [f32; 3]) {
@@ -709,6 +855,7 @@ pub fn script_thread_tick(image: usize) {
     gang_tick(image);
     fight_tick(image);
     convoy_tick(image);
+    defend_tick(image);
     if PENDING_FLAG.swap(false, Ordering::AcqRel) {
         let request = match PENDING.lock() {
             Ok(mut slot) => slot.take(),
