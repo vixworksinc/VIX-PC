@@ -12,21 +12,48 @@ emulator you build yourself from this source, a small launcher, and an in-game m
 
 ## Where it stands
 
-Measured on the test PC (RTX 4070 12 GB, 16 GB RAM):
+### Frame rate
 
-| | Rendered | With frame generation |
+Measured on the test PC (RTX 4070 12 GB, i9-13900KF, 16 GB RAM) at 1920x1080, on 2 December
+2026: 4,577 one-second samples from five play sessions (some with the mod menu in use), with DLSS and
+frame generation on.
+
+| | Rendered by the game | Shown with frame generation |
 |---|---|---|
-| Walking | ~18–22 fps | ~36–44 fps shown |
-| Driving | ~11–12 fps | ~23 fps shown |
+| Slowest 5% of the time | 8 fps or less | 16 fps or less |
+| Slower quarter | 15 fps or less | 30 fps or less |
+| **Typical (median)** | **19 fps** | **39 fps** |
+| Faster quarter | 23 fps or more | 45 fps or more |
+| Fastest 5% of the time | 30 fps or more | 59 fps or more |
 
-- **The first start translates the game's shaders.** It takes a while, happens once, and is
-  kept in your cache folder. Let it finish, and don't start the game twice at once.
-- **Lighting is an approximation.** The game's own lighting isn't reproduced: some areas are
-  too dark, and some lights have odd colours.
-- **Rendering problems** remain in some scenes: colour banding, flat-colour surfaces, blocky
-  clouds and reflections.
-- **Memory heavy.** It uses a lot of RAM. With little free RAM, Windows pages and the game
-  stalls. Close other programs.
+- **Frame generation shows about 2x as many frames** (measured: 1.99x). It makes the picture
+  smoother. The game still runs and reacts at the "rendered" speed.
+- **Dips:** the game rendered below 10 fps about 9% of the time, and below 5 fps under 1% of
+  the time. With fewer than 5 rendered fps, frame generation can't hide the stutter.
+
+### Hitches and slowdowns
+
+| What you see | What we know |
+|---|---|
+| Stutter when RAM is nearly full | **Cause confirmed.** The game needs more memory than 16 GB of RAM holds, so Windows moves part of it to the drive, which is much slower. Close other programs; more RAM should help |
+| Slow when looking at the city from far away | **Cause confirmed.** Two programs that draw the lights on distant buildings took about 70 ms of each frame in one test. Not fixed |
+| Drops after a teleport or in a new area | Seen. The cause isn't confirmed |
+| The picture stops for 10 seconds or more | Seen in 3 of the 5 sessions above. The cause isn't confirmed |
+
+### Crashes and other known problems
+
+| Problem | What we know |
+|---|---|
+| Crashes during play | Seen, in many different places, so probably more than one bug. Causes not confirmed |
+| "Not enough memory" crashes | **Cause confirmed:** memory ran out. None logged since 30 November 2026 |
+| A crash inside NVIDIA's DLSS file | In the logs checked, it happened as the game closed or after the picture had already stopped. Not fixed |
+| No ray tracing | **Off on purpose.** The game uses its own ray tracing code, written for the console's AMD chip. The emulator runs it without the card's ray tracing hardware. An earlier version ran it at 10-14 fps and used more memory |
+| Lighting | An estimate replaces the ray-traced light. Some areas are too dark, and some lights have odd colours |
+| Picture errors | Colour banding, flat-colour surfaces, blocky clouds and reflections in some scenes |
+| Flying on foot (mod menu) | Sometimes 25-35 m/s, sometimes only 1-5 m/s. Not fixed; flying in a vehicle is steadier |
+
+**The first start translates the game's shaders.** It takes a while, happens once, and is
+kept in your cache folder. Let it finish, and don't start the game twice at once.
 
 ## How to play
 
@@ -56,7 +83,7 @@ You can also run `Start VIX-PC.cmd` directly. Options go after it, for example
 
 ### Frame generation (optional)
 
-AMD FSR 3 frame generation roughly doubles the frames shown. It isn't included here. To use
+AMD FSR 3 frame generation doubles the frames shown (typically 19 to 39 fps on the test PC). It isn't included here. To use
 it, download AMD's official, signed **FidelityFX SDK** release from AMD's GitHub
 (`GPUOpen-LibrariesAndSDKs/FidelityFX-SDK`), and copy `amd_fidelityfx_loader_dx12.dll` and
 `amd_fidelityfx_framegeneration_dx12.dll` from its `signedbin` folder into `ffx\fg\` next to
@@ -96,8 +123,8 @@ Keyboard and mouse:
 
 ## Mod menu
 
-Press **F8** (or **LB + RB** on a controller) to open the menu. While it's open, the game gets
-no input. Arrow keys or the D-pad move, Enter/A selects, Esc/B goes back. The mouse works
+Press **F8** (or **LB + RB** on a controller) to open the menu. While it's open, you can
+still walk, look around and fly (Menu Settings turns that off). Arrow keys or the D-pad move, Enter/A selects, Esc/B goes back. The mouse works
 too.
 
 | Page | What's in it |
