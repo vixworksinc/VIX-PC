@@ -7,7 +7,7 @@
 >   supports it. Any names used only say what it works with, and belong to their owners.
 > - **No game included.** This repository holds no copy of a game, and no game art, sound, video
 >   or story files. It has no links to any. Please don't post or ask for them here.
-> - **Own work and open source.** The code is free under the [GPL-3.0](LICENSE), with
+> - **Open source.** The code, which builds on other projects, is free under the [GPL-3.0](LICENSE), with
 >   [credits](docs/credits.md). The small pieces needed to work with the game's file format and
 >   program are limited to those the [asset policy](docs/asset-policy.md) describes, plus short
 >   byte patterns used to check the game's version.
@@ -100,9 +100,9 @@ You can also run `Start VIX-PC.cmd` directly. Options go after it, for example
 | `nobar` | no Resizable BAR use, if your PC lacks it or it misbehaves |
 | `nopad` | ignore controllers |
 
-### Let Claude build it for you
+### Let an AI coding assistant build it for you
 
-If you use [Claude Code](https://claude.com/claude-code), paste this prompt into it. Claude
+If you use an AI coding assistant, paste this prompt into it. The assistant
 checks your PC, builds VIX-PC and tells you when it's ready. You still need your own copy of the
 game (version 1.0.2.1). Click the copy button in the corner of the box:
 
