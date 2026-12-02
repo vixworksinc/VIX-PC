@@ -4904,6 +4904,11 @@ impl State {
         if crate::abskip::first_reads(&p.name) {
             tracing::info!(pipeline = %p.name, reads = ?self.reads(kind == DISPATCH), "A/B: what a draw of a program tested reads");
         }
+        let clip = crate::abskip::clipped(&p.name);
+        if clip {
+            let one = RECT { left: 0, top: 0, right: 1, bottom: 1 };
+            crate::draw::scissors(list, &vec![one; self.scissors.len().max(1)]);
+        }
         let counted = crate::abskip::stats_begin(&list.list, &p.name, "indirect", max);
         let timed = crate::passtime::begin(&list.list, p.pso.as_raw() as usize, &p.name);
         // SAFETY: an open list with everything set; the scratch buffer and
@@ -4919,6 +4924,14 @@ impl State {
             )
         };
         crate::abskip::stats_end(&list.list, counted);
+        if clip {
+            if self.scissors.is_empty() {
+                let all = RECT { left: 0, top: 0, right: 16384, bottom: 16384 };
+                crate::draw::scissors(list, &[all]);
+            } else {
+                crate::draw::scissors(list, &self.scissors);
+            }
+        }
         crate::passtime::end(&list.list, timed);
         if kind == MESH {
             self.mesh_scissor(list, false);

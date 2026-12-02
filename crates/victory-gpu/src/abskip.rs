@@ -22,6 +22,8 @@ fn hashes() -> &'static [String] {
 static SKIPPING: AtomicBool = AtomicBool::new(true);
 static LAST_POLL_MS: AtomicU64 = AtomicU64::new(0);
 static WAS_DOWN: AtomicBool = AtomicBool::new(false);
+static CLIPPING: AtomicBool = AtomicBool::new(false);
+static WAS_F9: AtomicBool = AtomicBool::new(false);
 
 fn now_ms() -> u64 {
     static START: OnceLock<std::time::Instant> = OnceLock::new();
@@ -50,6 +52,20 @@ fn poll() {
         tracing::info!(left_out = on, "A/B: F7 pressed");
     } else if !down {
         WAS_DOWN.store(false, Ordering::Relaxed);
+    }
+    // SAFETY: as above.
+    let f9 = unsafe {
+        windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(i32::from(
+            windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_F9,
+        ))
+    } as u16
+        & 0x8000
+        != 0;
+    if f9 && !WAS_F9.swap(true, Ordering::Relaxed) {
+        let on = !CLIPPING.fetch_xor(true, Ordering::Relaxed);
+        tracing::info!(clipped = on, "A/B: F9 pressed (the programs run, their draws clipped to one pixel)");
+    } else if !f9 {
+        WAS_F9.store(false, Ordering::Relaxed);
     }
 }
 
@@ -308,4 +324,15 @@ pub(crate) fn note_state(
         write_mask = b.RenderTargetWriteMask,
         "A/B: the draw state of a program tested"
     );
+}
+
+/// Whether a draw of this pipeline is clipped to one pixel now (F9): its
+/// vertices still run, almost nothing is rasterized.
+pub(crate) fn clipped(name: &str) -> bool {
+    let hashes = hashes();
+    if hashes.is_empty() || !hashes.iter().any(|h| name.contains(h.as_str())) {
+        return false;
+    }
+    poll();
+    CLIPPING.load(Ordering::Relaxed)
 }
