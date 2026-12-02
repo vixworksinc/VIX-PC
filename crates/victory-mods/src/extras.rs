@@ -258,6 +258,7 @@ pub fn tick() {
         let radius = radius_choice(&menu);
         crate::fun::poll(&mut menu, radius);
         crate::fun2::poll(&mut menu, radius);
+        crate::fun3::poll(&mut menu, radius);
         if menu.take_action("extras.heal") || menu.take_action("extras.chaos.heal") {
             request = Some(Request::Heal);
         } else if menu.take_action("extras.wanted.clear") || menu.take_action("extras.chaos.wanted")
@@ -382,7 +383,17 @@ fn autotest() -> Option<Request> {
     })
 }
 
-fn radius_choice(menu: &menu::Menu) -> f32 {
+/// Dismember, from a quick key.
+pub(crate) fn ask_dismember(radius: f32) {
+    queue(Request::Dismember(radius));
+}
+
+/// The game's speed, from a quick key.
+pub(crate) fn ask_time_scale(scale: f32) {
+    queue(Request::TimeScale(scale));
+}
+
+pub(crate) fn radius_choice(menu: &menu::Menu) -> f32 {
     match menu.choice("extras.radius") {
         Some("20 m") => 20.0,
         Some("150 m") => 150.0,
@@ -849,6 +860,7 @@ pub fn script_thread_tick(image: usize) {
     bullet_power_tick(image);
     crate::fun::script_thread_tick(image);
     crate::fun2::script_thread_tick(image);
+    crate::fun3::script_thread_tick(image);
     crate::grenade::script_thread_tick(image);
     hold_switches(image);
 }

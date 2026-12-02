@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use crate::extras::{boom_at, rand01, set_forward_speed};
 use crate::fun::people;
-use crate::menu::{self, Entry, Page};
+use crate::fun3::say;
+use crate::menu::{self, Entry};
 use crate::natives::{call, is_bound};
 use crate::pedpool::{
     entity_coords_native, freeze_entity_ref, nearby_vehicle_targets, player_ped_ref, set_velocity,
@@ -18,12 +19,14 @@ use crate::pedpool::{
 
 const MAX_CARS: usize = 12;
 /// Every switch here that moves cars; the first one on wins.
-const SHOWS: [&str; 4] = ["fun.orbit", "fun.follow", "fun.bounce", "fun.quake"];
+const SHOWS: [&str; 5] = ["fun.orbit", "fun.follow", "fun.tornado", "fun.bounce", "fun.quake"];
+/// Where the tornado is and which way it goes.
+static TORNADO: Mutex<Option<([f32; 3], [f32; 2])>> = Mutex::new(None);
 /// How often chaos mode does something.
 const CHAOS_EVERY: Duration = Duration::from_secs(12);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Request {
+pub(crate) enum Request {
     AttackMe,
     Come,
     Jump,
@@ -42,7 +45,7 @@ enum Request {
     UnfreezeCars,
 }
 
-const ACTIONS: &[(&str, Request)] = &[
+pub(crate) const ACTIONS: &[(&str, Request)] = &[
     ("fun.attackme", Request::AttackMe),
     ("fun.come", Request::Come),
     ("fun.jump", Request::Jump),
@@ -71,69 +74,32 @@ static SHOW: Mutex<Option<(&'static str, Vec<[u64; 2]>)>> = Mutex::new(None);
 static TICKS: AtomicU64 = AtomicU64::new(0);
 
 pub fn install(menu: &mut menu::Menu) {
-    menu.add_page(
-        Page::new("Crowd Control")
-            .with(Entry::Choice("extras.radius"))
-            .with(Entry::Action("fun.attackme"))
-            .with(Entry::Action("fun.come"))
-            .with(Entry::Action("fun.jump"))
-            .with(Entry::Action("fun.cower"))
-            .with(Entry::Action("fun.calm"))
-            .with(Entry::Action("fun.freeze"))
-            .with(Entry::Action("fun.unfreeze"))
-            .with(Entry::Action("fun.ghost"))
-            .with(Entry::Action("fun.solid"))
-            .with(Entry::Readout("extras.status")),
-    );
-    menu.add_page(
-        Page::new("Car Tricks")
-            .with(Entry::Toggle("fun.orbit"))
-            .with(Entry::Toggle("fun.follow"))
-            .with(Entry::Toggle("fun.bounce"))
-            .with(Entry::Toggle("fun.quake"))
-            .with(Entry::Choice("extras.radius"))
-            .with(Entry::Action("fun.cars.go"))
-            .with(Entry::Action("fun.cars.back"))
-            .with(Entry::Action("fun.cars.freeze"))
-            .with(Entry::Action("fun.cars.unfreeze"))
-            .with(Entry::Action("fun.cars.doors"))
-            .with(Entry::Action("fun.cars.doorsoff"))
-            .with(Entry::Action("fun.cars.engines"))
-            .with(Entry::Readout("extras.status")),
-    );
-    for page in menu.pages.iter_mut() {
-        match page.name {
-            "More Mayhem" => {
-                let at = page.entries.len().saturating_sub(1);
-                page.entries.insert(at, Entry::Toggle("fun.fireworks"));
-                page.entries.insert(at, Entry::Toggle("fun.chaos"));
-            }
-            "World" => {
-                page.entries.push(Entry::Toggle("fun.fastday"));
-                page.entries.push(Entry::Toggle("fun.storm"));
-            }
-            _ => {}
-        }
+    if let Some(page) = menu.pages.iter_mut().find(|p| p.name == "World") {
+        page.entries.push(Entry::Toggle("fun.fastday"));
+        page.entries.push(Entry::Toggle("fun.storm"));
     }
 }
 
 /// Takes a press of one of these pages' actions (the menu's lock is held by the caller).
 pub fn poll(menu: &mut menu::Menu, radius: f32) {
-    for (name, request) in ACTIONS {
+    for (name, _) in ACTIONS {
         if menu.take_action(name) {
-            if let Ok(mut slot) = PENDING.lock() {
-                *slot = Some((*request, radius));
-                PENDING_FLAG.store(true, Ordering::Release);
-            }
+            press(name, radius);
             return;
         }
     }
 }
 
-fn say(line: String) {
-    crate::scan::log(&format!("fun: {line}"));
-    menu::set_readout("extras.status", line.clone());
-    menu::notify(line);
+/// Presses the action `name` (a menu row or a quick key).
+pub(crate) fn press(name: &str, radius: f32) -> bool {
+    let Some((_, request)) = ACTIONS.iter().find(|a| a.0 == name) else {
+        return false;
+    };
+    if let Ok(mut slot) = PENDING.lock() {
+        *slot = Some((*request, radius));
+        PENDING_FLAG.store(true, Ordering::Release);
+    }
+    true
 }
 
 /// On the script thread, every tick.
@@ -293,10 +259,20 @@ fn show_tick(image: usize, show: Option<&'static str>, tick: u64) {
     };
     if slot.as_ref().is_none_or(|s| s.0 != name) {
         *slot = Some((name, cars(image, 80.0)));
+        *TORNADO.lock().unwrap_or_else(|e| e.into_inner()) = player_ped_ref(image).and_then(|me| {
+            let (p, dir) = (entity_coords_native(image, me)?, crate::extras::forward_2d(image, me)?);
+            Some(([p[0] + dir[0] * 25.0, p[1] + dir[1] * 25.0, p[2]], dir))
+        });
     }
     let (Some((_, held)), Some(me)) = (slot.as_ref(), here(image)) else {
         return;
     };
+    // The tornado goes ahead at 4 m/s (0.12 s a tick).
+    let eye = TORNADO.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(|(at, dir)| {
+        at[0] += dir[0] * 4.0 * 0.12;
+        at[1] += dir[1] * 4.0 * 0.12;
+        *at
+    });
     for (i, car) in held.iter().enumerate() {
         let Some(p) = entity_coords_native(image, *car) else {
             continue;
@@ -315,6 +291,16 @@ fn show_tick(image: usize, show: Option<&'static str>, tick: u64) {
                     let want = [me[0] - dx / away * 8.0, me[1] - dy / away * 8.0, me[2] + 0.5];
                     set_velocity(image, *car, toward(p, want, 1.5, 22.0));
                 }
+            }
+            "fun.tornado" => {
+                let Some(eye) = eye else {
+                    continue;
+                };
+                let high = 3.0 + (i % 6) as f32 * 3.0;
+                let out = 5.0 + high * 0.6;
+                let turn = tick as f32 * 0.35 + i as f32 * 1.1;
+                let want = [eye[0] + turn.cos() * out, eye[1] + turn.sin() * out, eye[2] + high];
+                set_velocity(image, *car, toward(p, want, 3.0, 40.0));
             }
             // A hop every 1.4 s, the cars taking turns.
             "fun.bounce" if (tick + i as u64 * 3).is_multiple_of(12) => {

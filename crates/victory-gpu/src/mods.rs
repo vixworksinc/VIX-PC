@@ -48,6 +48,14 @@ pub fn input_taken() -> bool {
         || PAD_HELD.load(Ordering::Relaxed)
 }
 
+/// The player may walk and look around while the menu is open (its `menu.move` switch).
+static MOVE: AtomicBool = AtomicBool::new(true);
+
+/// Whether the title still gets movement while the menu has the rest of its input.
+pub fn movement_allowed() -> bool {
+    MOVE.load(Ordering::Relaxed)
+}
+
 /// Reads the menu's open state into [`OPEN`] after a key.
 pub(crate) fn mirror_open() -> bool {
     let open = menu::visible();
@@ -172,6 +180,7 @@ pub(crate) fn tick() {
         return;
     }
     victory_mods::frame();
+    MOVE.store(menu::toggle("menu.move"), Ordering::Relaxed);
     // The game features, as upstream ticks them: on the present thread, once a frame.
     // `pedpool::auto` starts the F4/F5/F6/F12 key thread and finds the player once the
     // world is up; each feature throttles its own work.

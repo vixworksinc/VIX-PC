@@ -87,6 +87,29 @@ fn mod_menu_has_input() -> bool {
     }
 }
 
+/// Whether walking and looking still reach the title while the menu is open.
+fn mod_menu_lets_move() -> bool {
+    #[cfg(windows)]
+    {
+        victory_gpu::mods::movement_allowed()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// The keys that walk, jump and sprint; none of them drives the menu.
+fn movement_key(vk: u8) -> bool {
+    matches!(vk, b'W' | b'A' | b'S' | b'D' | 0x20 | 0xA0 | 0xA1)
+}
+
+/// What a pad still says while the menu is open: its sticks and triggers, no buttons (the
+/// D-pad, A and B drive the menu).
+fn movement_only(pad: PadState) -> PadState {
+    PadState { buttons: 0, ..pad }
+}
+
 /// Devices: host pad slots, the keyboard's stand-in pad, keyboard and mouse.
 const PADS: usize = 4;
 const FALLBACK: usize = PADS;
@@ -817,7 +840,16 @@ impl State {
         let mut events = std::mem::take(&mut self.pending);
         // The F8 mod menu has the input: every pad stays connected but reads as at rest, no
         // keys, no mouse buttons, no mouse look. Devices do not come or go.
-        let (pads, keys, mouse, mouse_pad) = if mod_menu_has_input() {
+        // With `menu.move` on, walking and looking stay: the movement keys, the sticks and
+        // triggers, and the mouse's look (its buttons click the menu).
+        let (pads, keys, mouse, mouse_pad) = if mod_menu_has_input() && mod_menu_lets_move() {
+            (
+                pads.map(|pad| pad.map(movement_only)),
+                keys.into_iter().filter(|k| movement_key(k.virtual_key)).collect(),
+                mouse.map(|m| MouseState { buttons: 0, ..m }),
+                PadState { right_x: mouse_pad.right_x, right_y: mouse_pad.right_y, ..Default::default() },
+            )
+        } else if mod_menu_has_input() {
             (
                 pads.map(|pad| pad.map(|_| PadState::default())),
                 Vec::new(),

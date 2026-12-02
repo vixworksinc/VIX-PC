@@ -1237,6 +1237,14 @@ fn label(entry: &Entry) -> String {
         "fun.storm" => "Lightning storm",
         "grenade.learn" => "Learn grenade",
         "grenade.status" => "Grenade",
+        "fun.quickkeys" => "Quick keys (number pad)",
+        "fun.nuke" => "Nuke",
+        "fun.trail" => "Blast trail",
+        "fun.stare" => "Everyone stare at you",
+        "fun.outcars" => "Everyone out of their cars",
+        "fun.tornado" => "Car tornado",
+        "fun.nogravity" => "No gravity cars",
+        "menu.move" => "Move while menu is open",
         "script.log" => "Script log",
         "script.status" => "Status",
         "script.mark.start" => "Mark: mission started",
@@ -1377,7 +1385,6 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Toggle("extras.blackhole") => "Up to 12 nearby cars swirl into a vortex in front of you",
         Entry::Action("extras.airstrike") => "A carpet of explosions on your map marker",
         Entry::Toggle("extras.nitro") => "In a vehicle, hold N for a rocket boost",
-        Entry::Submenu("More Mayhem") => "Riot, hands up, fire, lightning, carpet bomb, floating cars",
         Entry::Action("fun.riot") => "The people around you fight each other",
         Entry::Action("fun.handsup") => "The people around you put their hands up for 15 s",
         Entry::Action("fun.fire") => "Sets the people around you on fire",
@@ -1388,7 +1395,7 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Toggle("fun.floatcars") => "Up to 12 nearby cars hang in the air until you switch it off",
         Entry::Choice("fun.traffic") => "How many cars the game makes",
         Entry::Choice("fun.people") => "How many people the game makes",
-        Entry::Submenu("Crowd Control") => "Orders for the people around you",
+        Entry::Submenu("People") => "Riot, dismember, freeze, orders for the people around you",
         Entry::Submenu("Car Tricks") => "Cars that circle you, follow you, bounce, shake and more",
         Entry::Action("fun.attackme") => "The people around you attack you",
         Entry::Action("fun.come") => "The people around you walk over to you",
@@ -1415,12 +1422,20 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Toggle("fun.fastday") => "A whole day goes by in about a minute and a half",
         Entry::Toggle("fun.storm") => "Lightning flashes all around you",
         Entry::Toggle("grenade.learn") => "Switch on, throw one frag grenade: the menu learns its blast",
+        Entry::Toggle("fun.quickkeys") => "Number pad: 1 lightning 2 carpet 3 nuke 4 shockwave 5 riot 6 launch 7/8 freeze 9 dismember 0 slow",
+        Entry::Action("fun.nuke") => "A huge blast 60 m ahead of you, spreading outwards",
+        Entry::Toggle("fun.trail") => "Explosions follow behind you (never within 15 m)",
+        Entry::Action("fun.stare") => "The people around you turn and look at you",
+        Entry::Action("fun.outcars") => "The people around you get out of their cars",
+        Entry::Toggle("fun.tornado") => "A tornado of up to 12 cars moves away ahead of you",
+        Entry::Toggle("fun.nogravity") => "Up to 12 nearby cars drift away until you switch it off",
+        Entry::Toggle("menu.move") => "Walk, look around and fly while this menu is open",
         Entry::Submenu("Missions") => "Records the game's scripts, to work out a mission skip",
         Entry::Toggle("script.log") => "Writes down which scripts start and stop (off at every start)",
         Entry::Action("script.mark.start") => "Press right after a mission begins",
         Entry::Action("script.mark.pass") => "Press right after a mission is passed",
         Entry::Action("script.mark.fail") => "Press right after a mission is failed",
-        Entry::Submenu("Mayhem") => "Everything that hits the people and cars around you",
+        Entry::Submenu("Mayhem") => "Nuke, carpet bomb, lightning, meteors, chaos mode, quick keys",
         Entry::Submenu("Player") => "God mode, fly, teleport, invisible, health, wanted level, fast run",
         Entry::Submenu("Menu Settings") => "This panel: look, overlay, profiles, config, diagnostics",
         Entry::Submenu("Chaos") => "Timed effects: 20-30 s of god mode, sprint, invisibility and more",
@@ -1666,7 +1681,8 @@ const DEFAULT_CHOICES: [(&str, &str); 33] = {
 
 /// Every switch and its default. The FPS box is off: Broadside already has
 /// its own frame-rate line, and the menu should cost nothing while closed.
-const DEFAULT_TOGGLES: [(&str, bool); 8] = [
+const DEFAULT_TOGGLES: [(&str, bool); 9] = [
+    ("menu.move", true),
     ("overlay.fps", false),
     ("overlay.frame", true),
     ("menu.banner", true),
@@ -1694,6 +1710,8 @@ pub fn install_default() {
             .with(Entry::Submenu("Vehicles"))
             .with(Entry::Submenu("Weapons"))
             .with(Entry::Submenu("Mayhem"))
+            .with(Entry::Submenu("People"))
+            .with(Entry::Submenu("Car Tricks"))
             .with(Entry::Submenu("World"))
             .with(Entry::Submenu("Missions"))
             .with(Entry::Submenu("Wardrobe"))
@@ -1705,6 +1723,7 @@ pub fn install_default() {
     );
     menu.add_page(
         Page::new("Menu Settings")
+            .with(Entry::Toggle("menu.move"))
             .with(Entry::Submenu("Settings"))
             .with(Entry::Submenu("Overlay"))
             .with(Entry::Submenu("Profiles"))
@@ -1925,35 +1944,79 @@ pub fn install_default() {
     );
     menu.add_page(
         Page::new("Mayhem")
-            .with(Entry::Action("extras.gangwar"))
-            .with(Entry::Toggle("extras.meteor"))
+            .with(Entry::Toggle("fun.quickkeys"))
+            .with(Entry::Toggle("fun.chaos"))
+            .with(Entry::Action("fun.nuke"))
+            .with(Entry::Action("fun.carpet"))
+            .with(Entry::Action("fun.lightning"))
             .with(Entry::Action("extras.airstrike"))
-            .with(Entry::Toggle("extras.blackhole"))
+            .with(Entry::Toggle("extras.meteor"))
+            .with(Entry::Toggle("fun.fireworks"))
+            .with(Entry::Toggle("fun.trail"))
+            .with(Entry::Action("extras.gangwar"))
+            .with(Entry::Action("extras.explode.ahead"))
+            .with(Entry::Action("extras.ring"))
             .with(Entry::Choice("extras.radius"))
             .with(Entry::Choice("extras.boom.type"))
             .with(Entry::Choice("extras.boom.power"))
-            .with(Entry::Action("extras.peds.kill"))
+            .with(Entry::Submenu("Chaos"))
+            .with(Entry::Readout("extras.status"))
+    );
+    menu.add_page(
+        Page::new("People")
+            .with(Entry::Choice("extras.radius"))
             .with(Entry::Action("extras.dismember"))
             .with(Entry::Choice("extras.dismember.how"))
             .with(Entry::Toggle("grenade.learn"))
             .with(Entry::Readout("grenade.status"))
+            .with(Entry::Action("fun.riot"))
+            .with(Entry::Action("fun.attackme"))
+            .with(Entry::Action("fun.come"))
+            .with(Entry::Action("extras.peds.bring"))
+            .with(Entry::Action("fun.freeze"))
+            .with(Entry::Action("fun.unfreeze"))
+            .with(Entry::Action("fun.handsup"))
+            .with(Entry::Action("fun.cower"))
+            .with(Entry::Action("fun.jump"))
+            .with(Entry::Action("fun.stare"))
+            .with(Entry::Action("fun.outcars"))
+            .with(Entry::Action("fun.drunk"))
+            .with(Entry::Action("fun.fire"))
+            .with(Entry::Action("extras.peds.kill"))
+            .with(Entry::Action("extras.explode.peds"))
             .with(Entry::Action("extras.pop.heads"))
             .with(Entry::Action("extras.pop.cycle"))
             .with(Entry::Readout("extras.pop.weapon"))
-            .with(Entry::Action("extras.explode.peds"))
-            .with(Entry::Action("extras.peds.bring"))
-            .with(Entry::Action("extras.cars.explode"))
-            .with(Entry::Action("extras.cars.launch"))
-            .with(Entry::Action("extras.cars.rain"))
-            .with(Entry::Action("extras.explode.ahead"))
-            .with(Entry::Action("extras.ring"))
+            .with(Entry::Action("fun.ghost"))
+            .with(Entry::Action("fun.solid"))
             .with(Entry::Action("extras.peds.hide"))
             .with(Entry::Action("extras.peds.show"))
-            .with(Entry::Submenu("More Mayhem"))
-            .with(Entry::Submenu("Crowd Control"))
-            .with(Entry::Submenu("Car Tricks"))
-            .with(Entry::Submenu("Chaos"))
-            .with(Entry::Readout("extras.status")),
+            .with(Entry::Action("fun.calm"))
+            .with(Entry::Readout("extras.status"))
+    );
+    menu.add_page(
+        Page::new("Car Tricks")
+            .with(Entry::Toggle("fun.orbit"))
+            .with(Entry::Toggle("fun.follow"))
+            .with(Entry::Toggle("fun.tornado"))
+            .with(Entry::Toggle("extras.blackhole"))
+            .with(Entry::Toggle("fun.floatcars"))
+            .with(Entry::Toggle("fun.nogravity"))
+            .with(Entry::Toggle("fun.bounce"))
+            .with(Entry::Toggle("fun.quake"))
+            .with(Entry::Choice("extras.radius"))
+            .with(Entry::Action("fun.shockwave"))
+            .with(Entry::Action("extras.cars.launch"))
+            .with(Entry::Action("extras.cars.rain"))
+            .with(Entry::Action("extras.cars.explode"))
+            .with(Entry::Action("fun.cars.go"))
+            .with(Entry::Action("fun.cars.back"))
+            .with(Entry::Action("fun.cars.freeze"))
+            .with(Entry::Action("fun.cars.unfreeze"))
+            .with(Entry::Action("fun.cars.doors"))
+            .with(Entry::Action("fun.cars.doorsoff"))
+            .with(Entry::Action("fun.cars.engines"))
+            .with(Entry::Readout("extras.status"))
     );
     // World keeps weather, time and game speed; clear area and sweep are off (they crashed).
     for page in menu.pages.iter_mut() {
@@ -2040,7 +2103,10 @@ pub fn install_default() {
 
 /// Switches that act on the player at once and are not carried over from the last run:
 /// a saved Fly switched no-clip on while the world was still loading.
-const START_OFF: [&str; 15] = [
+const START_OFF: [&str; 18] = [
+    "fun.trail",
+    "fun.tornado",
+    "fun.nogravity",
     "grenade.learn",
     "player.fly",
     "player.god",

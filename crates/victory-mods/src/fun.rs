@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::extras::{boom_at, forward_2d, is_ally};
-use crate::menu::{self, Entry, Page};
+use crate::menu::{self, Entry};
 use crate::natives::{call, is_bound};
 use crate::pedpool::{
     entity_coords_native, guid_of, nearby_peds, nearby_vehicle_targets, player_ped_ref, set_velocity,
@@ -27,7 +27,7 @@ const BOMB_START: f32 = 15.0;
 const CROWD: &[&str] = &["normal", "none", "half", "double"];
 
 #[derive(Clone, Copy)]
-enum Request {
+pub(crate) enum Request {
     Riot,
     Fire,
     HandsUp,
@@ -37,7 +37,7 @@ enum Request {
     Carpet,
 }
 
-const ACTIONS: &[(&str, Request)] = &[
+pub(crate) const ACTIONS: &[(&str, Request)] = &[
     ("fun.riot", Request::Riot),
     ("fun.fire", Request::Fire),
     ("fun.handsup", Request::HandsUp),
@@ -60,19 +60,6 @@ static CARPET: Mutex<Option<Carpet>> = Mutex::new(None);
 static FLOATING: Mutex<Option<Vec<([u64; 2], f32)>>> = Mutex::new(None);
 
 pub fn install(menu: &mut menu::Menu) {
-    menu.add_page(
-        Page::new("More Mayhem")
-            .with(Entry::Choice("extras.radius"))
-            .with(Entry::Action("fun.riot"))
-            .with(Entry::Action("fun.handsup"))
-            .with(Entry::Action("fun.fire"))
-            .with(Entry::Action("fun.drunk"))
-            .with(Entry::Action("fun.lightning"))
-            .with(Entry::Action("fun.carpet"))
-            .with(Entry::Action("fun.shockwave"))
-            .with(Entry::Toggle("fun.floatcars"))
-            .with(Entry::Readout("extras.status")),
-    );
     menu.set_options("fun.traffic", CROWD);
     menu.set_options("fun.people", CROWD);
     if let Some(page) = menu.pages.iter_mut().find(|p| p.name == "World") {
@@ -83,15 +70,24 @@ pub fn install(menu: &mut menu::Menu) {
 
 /// Takes a press of one of this page's actions (the menu's lock is held by the caller).
 pub fn poll(menu: &mut menu::Menu, radius: f32) {
-    for (name, request) in ACTIONS {
+    for (name, _) in ACTIONS {
         if menu.take_action(name) {
-            if let Ok(mut slot) = PENDING.lock() {
-                *slot = Some((*request, radius));
-                PENDING_FLAG.store(true, Ordering::Release);
-            }
+            press(name, radius);
             return;
         }
     }
+}
+
+/// Presses the action `name` (a menu row or a quick key).
+pub(crate) fn press(name: &str, radius: f32) -> bool {
+    let Some((_, request)) = ACTIONS.iter().find(|a| a.0 == name) else {
+        return false;
+    };
+    if let Ok(mut slot) = PENDING.lock() {
+        *slot = Some((*request, radius));
+        PENDING_FLAG.store(true, Ordering::Release);
+    }
+    true
 }
 
 /// On the script thread, every tick.

@@ -33,6 +33,7 @@ pub mod emotes;
 pub mod extras;
 pub mod fun;
 pub mod fun2;
+pub mod fun3;
 pub mod features;
 #[allow(unused, function_casts_as_integer)] // upstream's code, kept as it is
 pub mod grenade;

@@ -1929,7 +1929,7 @@ fn set_entity_collision_ref(image: usize, guid: [u64; 2], enable: bool, keep_phy
     invoke_slots(image, SET_ENTITY_COLLISION_RVA, &mut args, 0);
 }
 
-fn set_entity_gravity_ref(image: usize, guid: [u64; 2], enable: bool) {
+pub(crate) fn set_entity_gravity_ref(image: usize, guid: [u64; 2], enable: bool) {
     let mut args = [guid[0], guid[1], u64::from(enable)];
     invoke_slots(image, SET_ENTITY_HAS_GRAVITY_RVA, &mut args, 0);
 }
@@ -3767,7 +3767,11 @@ pub fn hotkeys() {
             // Publish movement key mask atomically; the script thread executes
             // all no-clip native calls safely without touching worker threads.
             let mut key_bits = 0u32;
-            if ours {
+            let fly_keys = ours
+                || (ours_in_front()
+                    && !OVERLAY_KEYS.load(Ordering::Relaxed)
+                    && crate::menu::toggle("menu.move"));
+            if fly_keys {
                 for (vk, bit) in [
                     (0x57, KEY_BIT_W),
                     (0x53, KEY_BIT_S),
