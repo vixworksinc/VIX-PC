@@ -20,6 +20,7 @@ use std::sync::{Mutex, OnceLock};
 
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
+use windows::core::Interface;
 
 /// Pairs in the ring.
 const PAIRS: u32 = 1 << 15;
@@ -131,77 +132,131 @@ pub(crate) fn begin(list: &ID3D12GraphicsCommandList, pipeline: usize, name: &st
     Some(pair)
 }
 
-/// After it: the second stamp, and the pair resolved into its place.
+/// After it: the second stamp. The sweeper resolves every pair at once, on
+/// the host queue behind everything sent before it (a resolve in the title's
+/// lists came back for few pairs: run 2026-12-01 21:01).
 pub(crate) fn end(list: &ID3D12GraphicsCommandList, pair: Option<u32>) {
     let (Some(pair), Some(ring)) = (pair, ring()) else {
         return;
     };
-    // SAFETY: an open list; the queries are in the heap and the readback
-    // buffer (always in the copy-destination state) has their place.
+    // SAFETY: an open list; the query is in the heap.
+    unsafe { list.EndQuery(&ring.heap, D3D12_QUERY_TYPE_TIMESTAMP, pair * 2 + 1) };
+}
+
+/// Its own list, allocator and fence, to resolve the whole heap.
+struct Resolver {
+    allocator: ID3D12CommandAllocator,
+    list: ID3D12GraphicsCommandList,
+    fence: ID3D12Fence,
+    value: u64,
+}
+
+fn resolver(device: &ID3D12Device) -> Option<Resolver> {
+    // SAFETY: plain creation; the list is closed until used.
     unsafe {
-        list.EndQuery(&ring.heap, D3D12_QUERY_TYPE_TIMESTAMP, pair * 2 + 1);
-        list.ResolveQueryData(&ring.heap, D3D12_QUERY_TYPE_TIMESTAMP, pair * 2, 2, &ring.back, u64::from(pair) * 16);
+        let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).ok()?;
+        let list: ID3D12GraphicsCommandList =
+            device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None).ok()?;
+        list.Close().ok()?;
+        let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).ok()?;
+        Some(Resolver { allocator, list, fence, value: 0 })
+    }
+}
+
+/// Resolves every pair into the readback buffer and waits for it.
+fn resolve_all(ring: &Ring, r: &mut Resolver, queue: &ID3D12CommandQueue) -> bool {
+    r.value += 1;
+    // SAFETY: the list and allocator are ours and idle (the last use was
+    // waited for); a null event makes the fence wait block this thread.
+    unsafe {
+        if r.allocator.Reset().is_err() || r.list.Reset(&r.allocator, None).is_err() {
+            return false;
+        }
+        r.list.ResolveQueryData(&ring.heap, D3D12_QUERY_TYPE_TIMESTAMP, 0, PAIRS * 2, &ring.back, 0);
+        if r.list.Close().is_err() {
+            return false;
+        }
+        let Ok(list) = r.list.cast::<ID3D12CommandList>() else {
+            return false;
+        };
+        queue.ExecuteCommandLists(&[Some(list)]);
+        if queue.Signal(&r.fence, r.value).is_err() {
+            return false;
+        }
+        r.fence.SetEventOnCompletion(r.value, windows::Win32::Foundation::HANDLE::default()).is_ok()
     }
 }
 
 fn sweeper() {
+    /// How often the pairs are read (the ring must not come round between).
+    const READ: std::time::Duration = std::time::Duration::from_millis(250);
+    /// How often the totals are logged.
     const EVERY: std::time::Duration = std::time::Duration::from_secs(5);
     let Some(ring) = ring() else { return };
+    let Some(host) = crate::host::host() else { return };
+    let Some(mut r) = resolver(&host.device) else {
+        tracing::warn!("pass times: no list to resolve the stamps with");
+        return;
+    };
+    // The stamps each pair had at the last read: a pair not stamped again
+    // since keeps them and is not counted twice.
+    let mut last = vec![(0u64, 0u64); PAIRS as usize];
+    let mut total: HashMap<u64, (u64, u64)> = HashMap::new();
+    let mut all = 0u64;
+    let mut since = std::time::Instant::now();
+    let mut stamped_before = ring.next.load(Ordering::Relaxed);
+    let mut failed = 0u32;
     loop {
-        std::thread::sleep(EVERY);
-        let mut total: HashMap<u64, (u64, u64)> = HashMap::new();
-        let mut all = 0u64;
-        // Why pairs were not counted, for the line below when none were.
-        let (mut keyed, mut first_zero, mut second_zero, mut backwards) = (0u32, 0u32, 0u32, 0u32);
+        std::thread::sleep(READ);
+        if !resolve_all(ring, &mut r, host.queue()) {
+            failed += 1;
+            continue;
+        }
         for pair in 0..PAIRS as usize {
             let key = ring.keys[pair].load(Ordering::Relaxed);
             if key == 0 {
                 continue;
             }
-            keyed += 1;
-            // SAFETY: within the mapping; the card writes these words.
+            // SAFETY: within the mapping; the resolve above has run.
             let (a, b) = unsafe { (ring.data.add(pair * 2).read_volatile(), ring.data.add(pair * 2 + 1).read_volatile()) };
-            if a == 0 || b == 0 || b < a {
-                first_zero += u32::from(a == 0);
-                second_zero += u32::from(b == 0);
-                backwards += u32::from(a != 0 && b != 0 && b < a);
+            if a == 0 || b == 0 || b < a || last[pair] == (a, b) {
+                continue;
+            }
+            last[pair] = (a, b);
+            // Longer than a second: stamps of two different uses of the pair.
+            if b - a > ring.frequency {
                 continue;
             }
             let t = total.entry(key).or_default();
             t.0 += b - a;
             t.1 += 1;
             all += b - a;
-            // SAFETY: as above; cleared for the next sweep.
-            unsafe {
-                ring.data.add(pair * 2).write_volatile(0);
-                ring.data.add(pair * 2 + 1).write_volatile(0);
-            }
-            ring.keys[pair].store(0, Ordering::Relaxed);
         }
-        if total.is_empty() {
-            tracing::info!(
-                stamped = ring.next.load(Ordering::Relaxed),
-                keyed,
-                first_zero,
-                second_zero,
-                backwards,
-                "pass times: no pair came back from the card in these 5 s"
-            );
+        let span = since.elapsed();
+        if span < EVERY {
             continue;
         }
-        let ms = |ticks: u64| ticks as f64 * 1000.0 / ring.frequency as f64 / EVERY.as_secs_f64();
-        let mut top: Vec<_> = total.into_iter().collect();
+        since = std::time::Instant::now();
+        let secs = span.as_secs_f64();
+        let stamped_now = ring.next.load(Ordering::Relaxed);
+        let stamped = stamped_now.wrapping_sub(stamped_before);
+        stamped_before = stamped_now;
+        let ms = |ticks: u64| ticks as f64 * 1000.0 / ring.frequency as f64 / secs;
+        let mut top: Vec<_> = std::mem::take(&mut total).into_iter().collect();
         top.sort_by(|a, b| b.1.0.cmp(&a.1.0));
+        let calls: u64 = top.iter().map(|t| t.1.1).sum();
         let names = ring.names.lock().unwrap_or_else(|e| e.into_inner());
-        tracing::info!("pass times: {:.0} ms of the card's time a second over all draws and dispatches measured (overlap counted twice)", ms(all));
-        for (key, (ticks, calls)) in top.into_iter().take(15) {
+        tracing::info!(
+            "pass times: {:.0} ms of the card's time a second over {:.0} draws and dispatches a second measured, of {:.0} stamped (overlap counted twice); resolves failed {}",
+            ms(all),
+            calls as f64 / secs,
+            f64::from(stamped) / secs,
+            failed
+        );
+        all = 0;
+        for (key, (ticks, calls)) in top.into_iter().take(20) {
             let name = names.get(&key).map_or("?", String::as_str);
-            tracing::info!(
-                "pass times: {:6.1} ms a second, {:6.0} calls a second: {}",
-                ms(ticks),
-                calls as f64 / EVERY.as_secs_f64(),
-                name
-            );
+            tracing::info!("pass times: {:6.1} ms a second, {:6.0} calls a second: {}", ms(ticks), calls as f64 / secs, name);
         }
     }
 }
