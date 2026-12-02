@@ -126,6 +126,8 @@ mod tdr;
 mod texture;
 #[cfg(windows)]
 mod passtime;
+#[cfg(windows)]
+mod abskip;
 pub mod timeline;
 #[cfg(windows)]
 pub mod titlewrite;

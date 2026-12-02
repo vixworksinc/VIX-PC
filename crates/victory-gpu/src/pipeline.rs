@@ -464,7 +464,11 @@ pub(crate) fn host_pipeline<'a>(this: This) -> Option<&'a host::HostPipeline> {
     if this.is_null() {
         return None;
     }
-    make::ready(&pipeline(this).host)
+    let p = pipeline(this);
+    if crate::abskip::left_out(&p.shaders) {
+        return None;
+    }
+    make::ready(&p.host)
 }
 
 /// Host pipelines queued and not made yet.
