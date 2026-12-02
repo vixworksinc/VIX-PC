@@ -1118,7 +1118,6 @@ fn label(entry: &Entry) -> String {
         "spawner.guard" => "Spawn bodyguard",
         "spawner.squad" => "Spawn bodyguard squad (3)",
         "extras.gangwar" => "Gang war",
-        "extras.convoy" => "Escort convoy (2 cars)",
         "extras.meteor" => "Meteor shower",
         "extras.airstrike" => "Airstrike on map marker",
         "extras.blackhole" => "Black hole",
@@ -1202,6 +1201,16 @@ fn label(entry: &Entry) -> String {
         "extras.pop.heads" => "Pop heads nearby",
         "extras.pop.cycle" => "Pop heads: next weapon",
         "extras.pop.relearn" => "Pop heads: learn the head again",
+        "fun.riot" => "Riot",
+        "fun.handsup" => "Hands up",
+        "fun.fire" => "Set people on fire",
+        "fun.drunk" => "Get everyone drunk",
+        "fun.lightning" => "Lightning strike",
+        "fun.carpet" => "Carpet bomb",
+        "fun.shockwave" => "Shockwave",
+        "fun.floatcars" => "Floating cars",
+        "fun.traffic" => "Traffic",
+        "fun.people" => "People",
         "script.log" => "Script log",
         "script.status" => "Status",
         "script.mark.start" => "Mark: mission started",
@@ -1342,6 +1351,17 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Toggle("extras.blackhole") => "Up to 12 nearby cars swirl into a vortex in front of you",
         Entry::Action("extras.airstrike") => "A carpet of explosions on your map marker",
         Entry::Toggle("extras.nitro") => "In a vehicle, hold N for a rocket boost",
+        Entry::Submenu("More Mayhem") => "Riot, hands up, fire, lightning, carpet bomb, floating cars",
+        Entry::Action("fun.riot") => "The people around you fight each other",
+        Entry::Action("fun.handsup") => "The people around you put their hands up for 15 s",
+        Entry::Action("fun.fire") => "Sets the people around you on fire",
+        Entry::Action("fun.drunk") => "Makes the people around you drunk",
+        Entry::Action("fun.lightning") => "Lightning and a blast on the nearest person (8 m away or more)",
+        Entry::Action("fun.carpet") => "Ten explosions in a line straight ahead of you",
+        Entry::Action("fun.shockwave") => "Throws the cars around you away from you",
+        Entry::Toggle("fun.floatcars") => "Up to 12 nearby cars hang in the air until you switch it off",
+        Entry::Choice("fun.traffic") => "How many cars the game makes",
+        Entry::Choice("fun.people") => "How many people the game makes",
         Entry::Submenu("Missions") => "Records the game's scripts, to work out a mission skip",
         Entry::Toggle("script.log") => "Writes down which scripts start and stop (off at every start)",
         Entry::Action("script.mark.start") => "Press right after a mission begins",
@@ -1874,6 +1894,7 @@ pub fn install_default() {
             .with(Entry::Action("extras.ring"))
             .with(Entry::Action("extras.peds.hide"))
             .with(Entry::Action("extras.peds.show"))
+            .with(Entry::Submenu("More Mayhem"))
             .with(Entry::Submenu("Chaos"))
             .with(Entry::Readout("extras.status")),
     );
@@ -1900,13 +1921,13 @@ pub fn install_default() {
             page.entries.retain(|e| *e != Entry::Action("extras.chaos.sweep"));
         }
     }
+    crate::fun::install(&mut menu);
     promote(&mut menu, "World", &[Entry::Submenu("Weather")]);
     // Two more on the Vehicles page, after Repair.
     if let Some(page) = menu.pages.iter_mut().find(|p| p.name == "Vehicles") {
         let at = page.entries.iter().position(|e| *e == Entry::Action("vehicle.repair")).map_or(page.entries.len(), |i| i + 1);
         page.entries.insert(at, Entry::Action("extras.car.hop"));
-        page.entries.insert(0, Entry::Action("extras.convoy"));
-        page.entries.insert(1, Entry::Toggle("extras.nitro"));
+        page.entries.insert(0, Entry::Toggle("extras.nitro"));
         page.entries.insert(at, Entry::Action("extras.cars.repairall"));
     }
     // Save any person or animal near you (an alligator in the swamp), spawn it anywhere.
@@ -1918,9 +1939,9 @@ pub fn install_default() {
         page.entries.insert(0, Entry::Action("extras.model.save"));
     }    menu.set_options(
         "player.noclip.speed",
-        &["5", "10", "20", "35", "50", "100", "500", "1000"],
+        &["5", "10", "20", "35", "50", "75", "100"],
     );
-    menu.set_choice("player.noclip.speed", "10");
+    menu.set_choice("player.noclip.speed", "35");
     for name in ["player.hold", "player.fly", "player.god", "vehicle.spawn.enter"] {
         menu.set_toggle(name, false);
     }
@@ -1961,8 +1982,8 @@ pub fn install_default() {
 
 /// Switches that act on the player at once and are not carried over from the last run:
 /// a saved Fly switched no-clip on while the world was still loading.
-const START_OFF: [&str; 5] =
-    ["player.fly", "player.god", "extras.meteor", "extras.blackhole", "script.log"];
+const START_OFF: [&str; 6] =
+    ["player.fly", "player.god", "extras.meteor", "extras.blackhole", "fun.floatcars", "script.log"];
 
 /// Moves `first` (those the page has, in that order) to the top of page `name`,
 /// the rest keeping their order beneath.

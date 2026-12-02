@@ -85,7 +85,6 @@ enum Request {
     SpawnSaved,
     Squad,
     GangWar,
-    Convoy,
     Airstrike,
     LaunchMe,
     LaunchCars(f32),
@@ -256,6 +255,8 @@ pub fn tick() {
     let mut request: Option<Request> = None;
     {
         let mut menu = menu::global();
+        let radius = radius_choice(&menu);
+        crate::fun::poll(&mut menu, radius);
         if menu.take_action("extras.heal") || menu.take_action("extras.chaos.heal") {
             request = Some(Request::Heal);
         } else if menu.take_action("extras.wanted.clear") || menu.take_action("extras.chaos.wanted")
@@ -294,8 +295,6 @@ pub fn tick() {
             request = Some(Request::KillPeds(radius_choice(&menu)));
         } else if menu.take_action("extras.airstrike") {
             request = Some(Request::Airstrike);
-        } else if menu.take_action("extras.convoy") {
-            request = Some(Request::Convoy);
         } else if menu.take_action("extras.gangwar") {
             request = Some(Request::GangWar);
         } else if menu.take_action("spawner.squad") {
@@ -558,64 +557,7 @@ fn fight_tick(image: usize) {
     menu::set_readout("extras.status", line.clone());
     notify(line);
 }
-/// Escort convoy steps left: 4, 2 make a car behind the player; 3, 1 make its driver.
-static CONVOY_STEP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
-fn convoy_tick(image: usize) {
-    use std::sync::atomic::Ordering::{AcqRel, Acquire, Release};
-    let step = CONVOY_STEP.load(Acquire);
-    if step == 0 || SQUAD_LEFT.load(Acquire) > 0 || GANG_LEFT.load(Acquire) > 0 || crate::scriptvm::spawn_busy() {
-        return;
-    }
-    // The spawner reads as free while a model streams, so wait for what was asked: a driver
-    // only once its car exists, the next car only once the last driver is seated. Thirty
-    // seconds without it ends the convoy.
-    static WAIT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
-    let ready = if step % 2 == 1 { crate::scriptvm::convoy_has_car() } else { !crate::scriptvm::convoy_driver_pending() };
-    if !ready {
-        let mut since = WAIT.lock().unwrap_or_else(|e| e.into_inner());
-        let started = *since.get_or_insert_with(std::time::Instant::now);
-        if started.elapsed() > std::time::Duration::from_secs(30) {
-            *since = None;
-            CONVOY_STEP.store(0, Release);
-            crate::scan::log("convoy: stopped (the car or its driver did not appear in 30 s)");
-        }
-        return;
-    }
-    *WAIT.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    if CONVOY_STEP.fetch_update(AcqRel, Acquire, |n| n.checked_sub(1)).is_err() {
-        return;
-    }
-    if step % 2 == 0 {
-        // The nearest car not already in the convoy, moved 10 m (then 18 m) behind the
-        // player: the move Bring nearest makes. (Making a new vehicle fails in this build:
-        // the game's creation task reports the model not streamable.)
-        static USED: std::sync::Mutex<Vec<[u64; 2]>> = std::sync::Mutex::new(Vec::new());
-        let mut used = USED.lock().unwrap_or_else(|e| e.into_inner());
-        if step == 4 {
-            used.clear();
-        }
-        let behind = if step == 4 { -10.0 } else { -18.0 };
-        let car = crate::pedpool::nearby_vehicle_targets(image, 120.0, 6).into_iter().map(|c| c.0).find(|c| !used.contains(c));
-        let (Some(car), Some((pos, _))) = (car, crate::pedpool::player_spawn_pose(image, behind)) else {
-            CONVOY_STEP.store(0, Release);
-            crate::scan::log("convoy: stopped (no car nearby to take)");
-            return;
-        };
-        used.push(car);
-        warp_entity_ref_no_offset(image, car, pos);
-        crate::scriptvm::set_convoy_car(car);
-        crate::scan::log(&format!("convoy: took car {:016x}:{:016x}", car[0], car[1]));
-    } else if crate::scriptvm::convoy_has_car() {
-        crate::scriptvm::convoy_driver_next();
-        let line = crate::pedpool::spawn_player_clone(image);
-        crate::scan::log(&format!("convoy: driver {line}"));
-    } else {
-        crate::scan::log("convoy: its car was not made; no driver");
-    }
-}
-
-/// People on the player's side (bodyguards, escort drivers) and their health when last
+/// People on the player's side (bodyguards) and their health when last
 /// looked at: one who loses health fights back at whoever hurt them, out of the car first.
 static ALLIES: std::sync::Mutex<Vec<([u64; 2], i32)>> = std::sync::Mutex::new(Vec::new());
 /// Fight orders waiting for an ally to get out of a car: (ally, target, when).
@@ -628,6 +570,19 @@ pub(crate) fn note_ally(guid: [u64; 2]) {
     if !allies.iter().any(|a| a.0 == guid) {
         allies.push((guid, i32::MAX));
     }
+}
+
+/// Whether `guid` is on the player's side.
+pub(crate) fn is_ally(guid: [u64; 2]) -> bool {
+    ALLIES.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|a| a.0 == guid)
+}
+
+/// Which way an entity faces, level with the ground.
+pub(crate) fn forward_2d(image: usize, guid: [u64; 2]) -> Option<[f32; 2]> {
+    let f = invoke_slots(image, GET_ENTITY_FORWARD_RVA, &mut [guid[0], guid[1]], 2);
+    let (x, y) = (f32::from_bits(f[0] as u32), f32::from_bits((f[0] >> 32) as u32));
+    let len = (x * x + y * y).sqrt();
+    (len > 0.01).then(|| [x / len, y / len])
 }
 
 /// Allowed to leave a vehicle and shoot from one, always fights back, and kept on its
@@ -750,7 +705,7 @@ fn defend_tick(image: usize) {
     *kept = allies;
 }
 /// One explosion at `at`, with the Mayhem page's explosion type and power.
-fn boom_at(image: usize, at: [f32; 3]) {
+pub(crate) fn boom_at(image: usize, at: [f32; 3]) {
     let mut args = [
         crate::scriptvm::pack_xy(at[0], at[1]),
         at[2].to_bits() as u64,
@@ -874,7 +829,6 @@ pub fn script_thread_tick(image: usize) {
     squad_tick(image);
     gang_tick(image);
     fight_tick(image);
-    convoy_tick(image);
     defend_tick(image);
     if PENDING_FLAG.swap(false, Ordering::AcqRel) {
         let request = match PENDING.lock() {
@@ -892,6 +846,7 @@ pub fn script_thread_tick(image: usize) {
     hold_move_rate(image);
     fx_tick(image);
     bullet_power_tick(image);
+    crate::fun::script_thread_tick(image);
     hold_switches(image);
 }
 
@@ -904,7 +859,9 @@ fn hold_move_rate(image: usize) {
         let menu = menu::global();
         (menu.toggle("extras.fastrun"), move_rate(&menu))
     };
-    let want_rate = if fast {
+    let want_rate = if let Some(flying) = crate::pedpool::noclip_walk_rate() {
+        flying
+    } else if fast {
         rate
     } else if timed_active(Timed::Sprint) {
         1.6
@@ -952,14 +909,6 @@ fn run(image: usize, request: Request) -> String {
         Request::SaveModel => save_nearest_model(image),
         Request::SpawnSaved => spawn_saved_model(image),
         Request::Airstrike => airstrike(image),
-        Request::Convoy => {
-            if player_vehicle_guid(image).is_none() {
-                "convoy: get in a vehicle first".to_owned()
-            } else {
-                CONVOY_STEP.store(4, std::sync::atomic::Ordering::Release);
-                "convoy: 2 cars with drivers on the way".to_owned()
-            }
-        }
         Request::GangWar => {
             start_fight();
             SQUAD_LEFT.store(3, std::sync::atomic::Ordering::Release);

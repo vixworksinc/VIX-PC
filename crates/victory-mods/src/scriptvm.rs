@@ -1321,36 +1321,6 @@ fn attempt_dispatch(image: usize, thread: usize, active: &mut ActiveSpawn, now: 
 /// Peds still to be armed as they are made (`spawner.guards`, `arm_next_ped`).
 static ARM_NEXT_PEDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-/// Escort convoy (`extras.convoy`): the next vehicle made is a convoy car (kept here), and
-/// the next ped made is its driver, seated in it and told to escort the player.
-static CONVOY_CAR_NEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static CONVOY_DRIVER_NEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static LAST_CONVOY_CAR: Mutex<Option<[u64; 2]>> = Mutex::new(None);
-
-pub(crate) fn convoy_car_next() {
-    CONVOY_CAR_NEXT.store(true, Ordering::Release);
-}
-
-pub(crate) fn convoy_driver_next() {
-    CONVOY_DRIVER_NEXT.store(true, Ordering::Release);
-}
-
-/// A car taken for the convoy (moved behind the player), waiting for its driver.
-pub(crate) fn set_convoy_car(car: [u64; 2]) {
-    if let Ok(mut slot) = LAST_CONVOY_CAR.lock() {
-        *slot = Some(car);
-    }
-}
-
-/// Whether a convoy driver was asked for and not made yet.
-pub(crate) fn convoy_driver_pending() -> bool {
-    CONVOY_DRIVER_NEXT.load(Ordering::Acquire)
-}
-
-/// Whether a convoy car was made and waits for its driver.
-pub(crate) fn convoy_has_car() -> bool {
-    LAST_CONVOY_CAR.lock().is_ok_and(|c| c.is_some())
-}
 /// The next ped this spawner makes is an armed enemy that attacks the player (`gang war`).
 static HOSTILE_NEXT_PED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -1419,53 +1389,6 @@ fn finish_spawn(image: usize, active: &mut ActiveSpawn, made: [u64; 2]) -> Strin
     {
         *slot = Some(made);
     }
-    // A convoy car: kept for the driver who comes next.
-    if matches!(active.kind, SpawnKind::Vehicle { .. }) && CONVOY_CAR_NEXT.swap(false, Ordering::AcqRel) {
-        if let Ok(mut car) = LAST_CONVOY_CAR.lock() {
-            *car = Some(made);
-        }
-    }
-    // A convoy driver: armed, seated at the wheel of the last convoy car, told to escort the
-    // player's vehicle (TASK_VEHICLE_ESCORT, bound by id: mode -1 behind, 30 m/s, 8 m apart).
-    let msg = if matches!(active.kind, SpawnKind::Ped) && CONVOY_DRIVER_NEXT.swap(false, Ordering::AcqRel) {
-        let car = LAST_CONVOY_CAR.lock().ok().and_then(|mut c| c.take());
-        match car {
-            Some(car) => {
-                let loadout = crate::weapons::arm_ped(image, made);
-                crate::pedpool::seat_ped_in(image, made, car, -1);
-                let target = crate::pedpool::player_vehicle_guid(image).or_else(|| crate::pedpool::player_ped_ref(image));
-                let escorting = match target {
-                    Some(t) if crate::natives::is_bound("TASK_VEHICLE_ESCORT") => crate::natives::call(
-                        image,
-                        "TASK_VEHICLE_ESCORT",
-                        &mut [
-                            made[0],
-                            made[1],
-                            car[0],
-                            car[1],
-                            t[0],
-                            t[1],
-                            (-1i32) as u32 as u64,
-                            30.0f32.to_bits() as u64,
-                            786_603,
-                            8.0f32.to_bits() as u64,
-                        ],
-                        0,
-                    )
-                    .is_some(),
-                    _ => false,
-                };
-                // On the player's side: shot at, the driver gets out and fights back.
-                crate::extras::ready_to_fight(image, made);
-                crate::extras::note_ally(made);
-                crate::scan::log(&format!("convoy: driver {:016x}:{:016x} in car {:016x}:{:016x}, escort {escorting}", made[0], made[1], car[0], car[1]));
-                format!("{msg}, driving a convoy car with {loadout}{}", if escorting { ", following you" } else { " (escort function not found)" })
-            }
-            None => format!("{msg}, but no convoy car was made"),
-        }
-    } else {
-        msg
-    };
     // An enemy (gang war): armed and noted. It is told to fight only when the whole war
     // starts (`extras::fight_tick`), in the same moment as the bodyguards: told here, it got
     // the first shots while the rest were still being made.

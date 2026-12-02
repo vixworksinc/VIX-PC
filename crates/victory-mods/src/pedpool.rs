@@ -1987,6 +1987,8 @@ struct NoclipState {
     cam_axes: Option<[[f32; 3]; 2]>,
     last_tick: std::time::Instant,
     last_warp: std::time::Instant,
+    /// When and where the speed was last measured (logged once a second while flying).
+    measured: Option<(std::time::Instant, [f32; 3], u32)>,
     last_engage: std::time::Instant,
     settle_until: std::time::Instant,
     /// Entities whose collision/gravity/freeze still needs restoring. A single
@@ -2005,6 +2007,7 @@ impl NoclipState {
             cam_axes: None,
             last_tick: now,
             last_warp: now,
+            measured: None,
             last_engage: now,
             settle_until: now,
             releases: Vec::new(),
@@ -2015,48 +2018,37 @@ impl NoclipState {
 
 static NOCLIP_STATE: OnceLock<Mutex<NoclipState>> = OnceLock::new();
 
-/// Computes one streaming-safe no-clip displacement vector for the current
-/// script tick. Clamps `dt` and single-step distance so ultra-high speeds
-/// (`250–1000 m/s`) glide smoothly without starving world streaming.
-pub fn compute_noclip_step(
-    right: [f32; 3],
-    forward: [f32; 3],
-    keys: u32,
-    speed_mps: f32,
-    dt_secs: f32,
-) -> Option<[f32; 3]> {
-    let along = f32::from(u8::from((keys & KEY_BIT_W) != 0))
-        - f32::from(u8::from((keys & KEY_BIT_S) != 0));
-    let across = f32::from(u8::from((keys & KEY_BIT_D) != 0))
-        - f32::from(u8::from((keys & KEY_BIT_A) != 0));
-    let rise = f32::from(u8::from((keys & KEY_BIT_SPACE) != 0))
-        - f32::from(u8::from((keys & KEY_BIT_SHIFT) != 0));
-    if along == 0.0 && across == 0.0 && rise == 0.0 {
-        return None;
-    }
-    let dx = forward[0] * along + right[0] * across;
-    let dy = forward[1] * along + right[1] * across;
-    let dz = rise;
-    let len = (dx * dx + dy * dy + dz * dz).sqrt();
+/// The no-clip velocity for the held keys, in metres a second: the full chosen speed in the
+/// direction they ask for, at most [`NOCLIP_MAX_MPS`].
+pub fn noclip_velocity(right: [f32; 3], forward: [f32; 3], keys: u32, speed_mps: f32) -> Option<[f32; 3]> {
+    let held = |bit: u32| f32::from(u8::from(keys & bit != 0));
+    let along = held(KEY_BIT_W) - held(KEY_BIT_S);
+    let across = held(KEY_BIT_D) - held(KEY_BIT_A);
+    let rise = held(KEY_BIT_SPACE) - held(KEY_BIT_SHIFT);
+    let d = [
+        forward[0] * along + right[0] * across,
+        forward[1] * along + right[1] * across,
+        rise,
+    ];
+    let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
     if !len.is_finite() || len < 1e-4 {
         return None;
     }
-    let dt = dt_secs.clamp(0.005, 0.05);
-    // Cap per-tick displacement to 10 m so world streaming and D3D12 shader/PSO
-    // compilation are never overwhelmed by giant single-frame jumps. Long
-    // diagonal descents at high speed were the ones that crashed.
-    let dist = (speed_mps.max(1.0) * dt).min(10.0);
-    Some([(dx / len) * dist, (dy / len) * dist, (dz / len) * dist])
+    let speed = speed_mps.clamp(1.0, NOCLIP_MAX_MPS);
+    Some(d.map(|v| v / len * speed))
 }
 
-/// Minimum milliseconds between no-clip warps so the engine has breathing room
-/// to stream world sectors and compile graphics pipelines at high speeds.
-pub fn noclip_warp_interval_ms(speed_mps: f32) -> u64 {
-    if speed_mps >= 150.0 {
-        40
-    } else {
-        16
-    }
+/// Faster than this outruns the world's streaming (long fast flights crashed the game).
+const NOCLIP_MAX_MPS: f32 = 100.0;
+
+/// How much faster the player's walk is run while flying on foot, as `f32` bits (0: not).
+static NOCLIP_WALK: AtomicU32 = AtomicU32::new(0);
+
+/// On foot the walk animation decides the sideways speed and undoes the velocity set here, so
+/// while flying the walk itself is sped up (`extras::hold_move_rate`).
+pub(crate) fn noclip_walk_rate() -> Option<f32> {
+    let bits = NOCLIP_WALK.load(Ordering::Relaxed);
+    (bits != 0).then(|| f32::from_bits(bits))
 }
 
 fn release_noclip_entity(image: usize, guid: [u64; 2]) {
@@ -2147,6 +2139,8 @@ pub fn script_player_tick(image: usize) {
 
     let want_on = NOCLIP.load(Ordering::Acquire);
     if !want_on {
+        NOCLIP_WALK.store(0, Ordering::Relaxed);
+        st.measured = None;
         if st.was_on {
             st.was_on = false;
             if let Some(prev) = st.active_ref.take() {
@@ -2227,13 +2221,37 @@ pub fn script_player_tick(image: usize) {
         return;
     };
     st.pos = Some(cur);
+    // A jog is about 4 m/s; the engine may hold the rate lower than asked.
+    let walk = if target_guid == ped_guid && keys & (KEY_BIT_W | KEY_BIT_S | KEY_BIT_A | KEY_BIT_D) != 0 {
+        (speed.min(NOCLIP_MAX_MPS) / 4.0).clamp(1.0, 10.0).to_bits()
+    } else {
+        0
+    };
+    NOCLIP_WALK.store(walk, Ordering::Relaxed);
+    // The speed reached, measured while the same keys stay held.
+    match st.measured {
+        Some((at, from, held)) if held == keys && keys != 0 => {
+            let secs = now.duration_since(at).as_secs_f32();
+            if secs >= 1.0 {
+                let flat = ((cur[0] - from[0]).powi(2) + (cur[1] - from[1]).powi(2)).sqrt() / secs;
+                let rise = (cur[2] - from[2]) / secs;
+                say(format!(
+                    "noclip: asked {:.0} m/s, got {flat:.1} sideways and {rise:.1} up ({})",
+                    speed.min(NOCLIP_MAX_MPS),
+                    if target_guid == ped_guid { "on foot" } else { "vehicle" }
+                ));
+                st.measured = Some((now, cur, keys));
+            }
+        }
+        _ => st.measured = Some((now, cur, keys)),
+    }
     if keys != 0
         && let Some(axes) = camera_axes(image, cur, st.cam_axes)
     {
         st.cam_axes = Some(axes);
     }
     let mut vel = match st.cam_axes {
-        Some([right, forward]) => compute_noclip_step(right, forward, keys, speed, 1.0).unwrap_or([0.0; 3]),
+        Some([right, forward]) => noclip_velocity(right, forward, keys, speed).unwrap_or([0.0; 3]),
         None => [0.0; 3],
     };
     // Never leave the map vertically or horizontally: going under the world starved
@@ -4154,56 +4172,29 @@ pub fn auto() {
 mod noclip_tests {
     use super::*;
 
-    #[test]
-    fn noclip_step_idle_returns_none() {
-        assert!(compute_noclip_step([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0, 50.0, 0.02).is_none());
+    const R: [f32; 3] = [1.0, 0.0, 0.0];
+    const F: [f32; 3] = [0.0, 1.0, 0.0];
+
+    fn size(v: [f32; 3]) -> f32 {
+        (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
     }
 
     #[test]
-    fn noclip_step_caps_extreme_speeds_to_prevent_streaming_stalls() {
-        let step = compute_noclip_step([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], KEY_BIT_W, 1000.0, 0.05)
-            .expect("moving forward");
-        assert!((step[0]).abs() < 1e-5);
-        assert!((step[1] - 10.0).abs() < 1e-3, "step must be capped at 10 m, got {}", step[1]);
-        assert!((step[2]).abs() < 1e-5);
+    fn no_keys_is_no_movement() {
+        assert!(noclip_velocity(R, F, 0, 50.0).is_none());
     }
 
     #[test]
-    fn noclip_step_diagonal_descent_stays_bounded() {
-        let step = compute_noclip_step(
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            KEY_BIT_W | KEY_BIT_D | KEY_BIT_SHIFT,
-            500.0,
-            0.04,
-        )
-        .expect("forward + right + down");
-        let mag = (step[0] * step[0] + step[1] * step[1] + step[2] * step[2]).sqrt();
-        assert!(mag <= 10.0 + 1e-3, "diagonal step must stay capped, got {mag}");
-        assert!(step.iter().all(|v| v.is_finite()));
-        assert!(step[2] < 0.0, "shift must keep descending");
+    fn every_direction_gets_the_full_chosen_speed() {
+        for keys in [KEY_BIT_W, KEY_BIT_A, KEY_BIT_SPACE, KEY_BIT_W | KEY_BIT_D | KEY_BIT_SHIFT] {
+            let v = noclip_velocity(R, F, keys, 50.0).expect("moving");
+            assert!((size(v) - 50.0).abs() < 1e-2, "keys {keys}: {v:?}");
+        }
     }
 
     #[test]
-    fn noclip_step_normalizes_diagonal_and_vertical_motion() {
-        let step = compute_noclip_step(
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            KEY_BIT_W | KEY_BIT_SPACE,
-            100.0,
-            0.05,
-        )
-        .expect("moving forward + up");
-        let mag = (step[0] * step[0] + step[1] * step[1] + step[2] * step[2]).sqrt();
-        assert!((mag - 5.0).abs() < 1e-3, "expected 5 m magnitude, got {mag}");
-        assert!((step[1] - step[2]).abs() < 1e-3);
-    }
-
-    #[test]
-    fn noclip_warp_interval_paces_ultra_high_speeds() {
-        assert_eq!(noclip_warp_interval_ms(20.0), 16);
-        assert_eq!(noclip_warp_interval_ms(100.0), 16);
-        assert_eq!(noclip_warp_interval_ms(250.0), 40);
-        assert_eq!(noclip_warp_interval_ms(1000.0), 40);
+    fn extreme_speeds_are_held_to_the_limit() {
+        let v = noclip_velocity(R, F, KEY_BIT_W, 1000.0).expect("moving");
+        assert!((size(v) - NOCLIP_MAX_MPS).abs() < 1e-2);
     }
 }
