@@ -1837,7 +1837,6 @@ pub fn install_default() {
             .with(Entry::Choice("extras.dismember.how"))
             .with(Entry::Action("extras.pop.heads"))
             .with(Entry::Action("extras.pop.cycle"))
-            .with(Entry::Action("extras.pop.relearn"))
             .with(Entry::Readout("extras.pop.weapon"))
             .with(Entry::Action("extras.explode.peds"))
             .with(Entry::Action("extras.peds.bring"))

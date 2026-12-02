@@ -1445,11 +1445,10 @@ fn pop_heads(image: usize, radius: f32) -> String {
     let mut no_head = 0;
     let mut first = None;
     for guid in &people {
-        let bone = match learned {
-            Some(b) => Some(b),
-            None => by_name(*guid).map(|i| i as u32),
-        };
-        let Some(bone) = bone else {
+        // The head by its name hash, as this game names bones (what a hit records was a body
+        // bone: 0x8133F919, learned 2026-12-02). The index by name is only looked at.
+        let _ = by_name(*guid);
+        let Some(bone) = Some(joaat("SKEL_Head")) else {
             no_head += 1;
             continue;
         };
@@ -1459,9 +1458,9 @@ fn pop_heads(image: usize, radius: f32) -> String {
         popped += 1;
         first.get_or_insert(bone);
     }
-    let source = if learned.is_some() { "learned from your shots" } else { "SKEL_Head by name" };
+    let source = format!("SKEL_Head by name; last hit bones read: {learned:?}");
     crate::scan::log(&format!("pop heads: bone {first:?} ({source}), weapon 0x{weapon:08X}, {popped} hit, {no_head} without the bone"));
-    let hint = if learned.is_none() { "; shoot someone in the head once, then press again" } else { "" };
+    let hint = "";
     format!("pop heads: {popped} within {radius:.0} m{}{hint}", if no_head > 0 { format!(" ({no_head} without a head bone)") } else { String::new() })
 }
 
@@ -1538,14 +1537,8 @@ fn dismember(image: usize, radius: f32) -> String {
                 if is_bound("_SET_PED_HEADSHOT_DAMAGE_MULTIPLIER") {
                     call(image, "_SET_PED_HEADSHOT_DAMAGE_MULTIPLIER", &mut [g[0], g[1], u64::from(100.0f32.to_bits())], 0);
                 }
-                let bone = learned.or_else(|| {
-                    is_bound("GET_ENTITY_BONE_INDEX_BY_NAME")
-                        .then(|| call(image, "GET_ENTITY_BONE_INDEX_BY_NAME", &mut [g[0], g[1], u64::from(joaat("SKEL_Head"))], 1))
-                        .flatten()
-                        .map(|r| r[0] as u32)
-                        .filter(|i| (*i as i32) >= 0)
-                });
-                let Some(bone) = bone else { continue };
+                // The head by its name hash (see Pop heads).
+                let bone = joaat("SKEL_Head");
                 for _ in 0..8 {
                     call(image, "APPLY_DAMAGE_TO_PED", &mut [g[0], g[1], 100, 0, me[0], me[1], u64::from(weapon), u64::from(bone)], 0);
                 }
@@ -1641,9 +1634,6 @@ fn head_bone_path() -> std::path::PathBuf {
 /// with everything read, so a wrong pick shows.
 fn learn_head_bone(image: usize, people: &[[u64; 2]]) -> Option<u32> {
     use crate::natives::{call, is_bound};
-    if let Some(saved) = std::fs::read_to_string(head_bone_path()).ok().and_then(|s| s.trim().parse::<u32>().ok()) {
-        return Some(saved);
-    }
     if !is_bound("GET_PED_LAST_DAMAGE_BONE") {
         return None;
     }
@@ -1663,7 +1653,6 @@ fn learn_head_bone(image: usize, people: &[[u64; 2]]) -> Option<u32> {
     }
     crate::scan::log(&format!("pop heads: last damaged bones seen (bone, people): {seen:?}"));
     let best = seen.iter().max_by_key(|s| s.1).map(|s| s.0)?;
-    let _ = std::fs::write(head_bone_path(), best.to_string());
     Some(best)
 }
 
