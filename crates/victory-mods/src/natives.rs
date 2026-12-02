@@ -178,6 +178,9 @@ const BY_ID: &[(&str, u64)] = &[
     ("SET_DISABLE_FRAG_DAMAGE", 0xDE3E_9304_FE45_C512),
     ("BREAK_ALL_OBJECT_FRAGMENT_BONES", 0xBE5A_A490_7B9D_41DC),
     ("_PED_WAS_KILLED_BY_HEADSHOT", 0xCA87_839B_F905_6B37),
+    // Give full loadout: ammunition for every gun handed over.
+    ("GET_PED_AMMO_TYPE_FROM_WEAPON", 0xCD94_608B_8015_2C74),
+    ("SET_PED_AMMO_BY_TYPE", 0xEE18_9281_A02E_1E0F),
 ];
 
 /// The image's executable sections, as (start, end) addresses.

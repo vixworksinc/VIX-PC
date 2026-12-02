@@ -208,7 +208,9 @@ pub fn tick() {
         let mut menu = menu::global();
         INFINITE_WANTED.store(menu.toggle("weapons.infinite.clip"), Ordering::Release);
         if menu.take_action("weapons.give.full") {
-            req = Some(Request::GiveFull);
+            // The game's item path, one weapon at a time: it hands the story character
+            // the guns (6 -> 22 owned when found). The loadouts gave it 1 to 4.
+            req = Some(Request::GiveItems);
         } else if menu.take_action("weapons.give.collection") {
             req = Some(Request::GiveSelected);
         } else if menu.take_action("weapons.refill") {
@@ -769,6 +771,20 @@ fn step_item_check(image: usize) {
     let Some(guid) = player_guid(image) else {
         return;
     };
+    // Ammunition for every gun owned: each gun's ammo type set to 9999.
+    if crate::natives::is_bound("GET_PED_AMMO_TYPE_FROM_WEAPON") && crate::natives::is_bound("SET_PED_AMMO_BY_TYPE") {
+        let mut types: Vec<u64> = Vec::new();
+        for &weapon in &after {
+            let kind = crate::natives::call(image, "GET_PED_AMMO_TYPE_FROM_WEAPON", &mut [guid[0], guid[1], u64::from(weapon)], 1)
+                .map(|r| r[0] & 0xFFFF_FFFF)
+                .unwrap_or(0);
+            if kind != 0 && !types.contains(&kind) {
+                types.push(kind);
+                crate::natives::call(image, "SET_PED_AMMO_BY_TYPE", &mut [guid[0], guid[1], kind, 9999, 0], 0);
+            }
+        }
+        crate::scan::log(&format!("weapons: ammo set to 9999 for {} ammo types", types.len()));
+    }
     if let Some(&weapon) = new.first() {
         let mut args = [guid[0], guid[1], u64::from(weapon), 1, 0, 0, 0, 4];
         invoke_slots(image, SET_CURRENT_WEAPON_RVA, &mut args, 0);

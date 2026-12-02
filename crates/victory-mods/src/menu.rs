@@ -1432,7 +1432,7 @@ fn feature_hint(entry: &Entry) -> Option<&'static str> {
         Entry::Submenu("Emotes") => "Animations for the player",
         Entry::Choice("weapons.collection") => "Loadout the game hands over; left/right changes it",
         Entry::Action("weapons.give.collection") => "Gives the selected loadout (replaces carried weapons)",
-        Entry::Action("weapons.give.full") => "Gives the largest loadout the scripts register",
+        Entry::Action("weapons.give.full") => "Hands you every gun the game knows, one by one (checks after 5 s how many you own)",
         Entry::Toggle("weapons.infinite.clip") => "Holds infinite ammunition in the current clip",
         Entry::Action("weapons.refill") => "Refills ammunition for the weapon in hand",
         Entry::Action("weapons.fillclip") => "Fills the best carried weapon's clip to its maximum",
