@@ -189,6 +189,13 @@ pub fn install(menu: &mut menu::Menu) {
     menu.set_options("extras.moverate", MOVE_RATES);
     menu.set_options("extras.boom.type", BOOM_TYPES);
     menu.set_options("extras.boom.power", &["1x", "3x", "10x"]);
+    menu.set_options("extras.bulletpower", &["1x", "2x", "5x", "10x", "25x"]);
+    for page in menu.pages.iter_mut() {
+        if page.name == "Weapons" {
+            let at = 1.min(page.entries.len());
+            page.entries.insert(at, Entry::Choice("extras.bulletpower"));
+        }
+    }
     menu.set_options("extras.timescale", TIME_SCALES);
     menu.set_options("extras.radius", RADII);
     menu.set_choice("extras.moverate", "1.5x");
@@ -315,6 +322,9 @@ pub fn tick() {
             request = Some(Request::NextPopWeapon);
         } else if menu.take_action("extras.pop.heads") {
             request = Some(Request::PopHeads(radius_choice(&menu)));
+        } else if menu.take_action("extras.pop.relearn") {
+            let _ = std::fs::remove_file(head_bone_path());
+            notify("pop heads: head bone forgotten; shoot someone in the head, then press Pop heads".to_owned());
         } else if menu.take_action("extras.explode.peds") {
             request = Some(Request::ExplodePeds(radius_choice(&menu)));
         } else if menu.take_action("extras.chaos.god") {
@@ -871,6 +881,7 @@ pub fn script_thread_tick(image: usize) {
     expire_timers();
     hold_move_rate(image);
     fx_tick(image);
+    bullet_power_tick(image);
     hold_switches(image);
 }
 
@@ -1408,34 +1419,139 @@ fn pop_heads(image: usize, radius: f32) -> String {
     let Some(me) = player_ped_ref(image) else {
         return "pop heads: no player yet".to_owned();
     };
-    const HEAD_TAG: u64 = 31086;
+    let people: Vec<[u64; 2]> = crate::pedpool::nearby_peds(image, radius, 24)
+        .into_iter()
+        .filter_map(|ped| crate::pedpool::guid_of(image, ped))
+        .filter(|g| *g != me)
+        .collect();
+    // The head bone: 31086 (the old engine's tag) is not this game's (every body said it
+    // has no such bone). Learned instead from the game itself: anyone the player shot in
+    // the head has it as their last damaged bone (GET_PED_LAST_DAMAGE_BONE), saved to
+    // head-bone.txt for later; else the bone named SKEL_Head (GET_ENTITY_BONE_INDEX_BY_NAME).
+    let learned = learn_head_bone(image, &people);
+    let by_name = |guid: [u64; 2]| {
+        is_bound("GET_ENTITY_BONE_INDEX_BY_NAME")
+            .then(|| call(image, "GET_ENTITY_BONE_INDEX_BY_NAME", &mut [guid[0], guid[1], u64::from(joaat("SKEL_Head"))], 1))
+            .flatten()
+            .map(|r| r[0] as u32 as i32)
+            .filter(|i| *i >= 0)
+    };
     let mut popped = 0;
     let mut no_head = 0;
-    for ped in crate::pedpool::nearby_peds(image, radius, 24) {
+    let mut first = None;
+    for guid in &people {
+        let bone = match learned {
+            Some(b) => Some(b),
+            None => by_name(*guid).map(|i| i as u32),
+        };
+        let Some(bone) = bone else {
+            no_head += 1;
+            continue;
+        };
+        for _ in 0..8 {
+            call(image, "APPLY_DAMAGE_TO_PED", &mut [guid[0], guid[1], 60, 0, me[0], me[1], u64::from(weapon), u64::from(bone)], 0);
+        }
+        popped += 1;
+        first.get_or_insert(bone);
+    }
+    let source = if learned.is_some() { "learned from your shots" } else { "SKEL_Head by name" };
+    crate::scan::log(&format!("pop heads: bone {first:?} ({source}), weapon 0x{weapon:08X}, {popped} hit, {no_head} without the bone"));
+    let hint = if learned.is_none() { "; shoot someone in the head once, then press again" } else { "" };
+    format!("pop heads: {popped} within {radius:.0} m{}{hint}", if no_head > 0 { format!(" ({no_head} without a head bone)") } else { String::new() })
+}
+
+/// Bullet power (`extras.bulletpower`): every person within 120 m takes the chosen times
+/// more damage from the player's weapons (SET_PED_TO_PLAYER_WEAPON_DAMAGE_MODIFIER), so one
+/// shot counts as several. Checked every second; a person is set once (by their body's
+/// address, so no reference is made for people already set), and everyone again when the
+/// choice changes.
+fn bullet_power_tick(image: usize) {
+    use crate::natives::{call, is_bound};
+    static LAST: std::sync::Mutex<(Option<std::time::Instant>, f32, Vec<usize>)> = std::sync::Mutex::new((None, 1.0, Vec::new()));
+    let mut state = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if state.0.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(1)) {
+        return;
+    }
+    state.0 = Some(std::time::Instant::now());
+    if !is_bound("SET_PED_TO_PLAYER_WEAPON_DAMAGE_MODIFIER") {
+        return;
+    }
+    let power: f32 = match menu::choice("extras.bulletpower") {
+        Some("2x") => 2.0,
+        Some("5x") => 5.0,
+        Some("10x") => 10.0,
+        Some("25x") => 25.0,
+        _ => 1.0,
+    };
+    if (power - state.1).abs() > f32::EPSILON {
+        // A new choice: everyone again (back to 1x included).
+        state.1 = power;
+        state.2.clear();
+    } else if power == 1.0 {
+        return;
+    }
+    for ped in crate::pedpool::nearby_peds(image, 120.0, 32) {
+        if state.2.contains(&ped) {
+            continue;
+        }
         let Some(guid) = crate::pedpool::guid_of(image, ped) else {
             continue;
         };
-        if guid == me {
-            continue;
-        }
-        // The head's bone index on this body (-1: no such bone, e.g. an animal).
-        let index = is_bound("GET_PED_BONE_INDEX")
-            .then(|| call(image, "GET_PED_BONE_INDEX", &mut [guid[0], guid[1], HEAD_TAG], 1))
-            .flatten()
-            .map(|r| r[0] as u32 as i32);
-        if index.is_some_and(|i| i < 0) {
-            no_head += 1;
-            continue;
-        }
-        for _ in 0..8 {
-            call(image, "APPLY_DAMAGE_TO_PED", &mut [guid[0], guid[1], 60, 0, me[0], me[1], u64::from(weapon), HEAD_TAG], 0);
-        }
-        popped += 1;
-        if popped == 1 {
-            crate::scan::log(&format!("pop heads: head bone index {index:?} (tag {HEAD_TAG}), weapon 0x{weapon:08X}"));
+        call(image, "SET_PED_TO_PLAYER_WEAPON_DAMAGE_MODIFIER", &mut [guid[0], guid[1], u64::from(power.to_bits())], 0);
+        state.2.push(ped);
+    }
+    // People long gone: forgotten (their bodies' addresses come back for new people).
+    if state.2.len() > 512 {
+        state.2.drain(..256);
+    }
+}
+
+/// The game's name hash (one-at-a-time, of the lower-case name).
+fn joaat(name: &str) -> u32 {
+    let mut h = 0u32;
+    for c in name.bytes() {
+        h = h.wrapping_add(u32::from(c.to_ascii_lowercase()));
+        h = h.wrapping_add(h << 10);
+        h ^= h >> 6;
+    }
+    h = h.wrapping_add(h << 3);
+    h ^= h >> 11;
+    h.wrapping_add(h << 15)
+}
+
+fn head_bone_path() -> std::path::PathBuf {
+    menu::root_dir().join("head-bone.txt")
+}
+
+/// The head bone as the game records it: saved from an earlier press, or read now from the
+/// people the player shot (their last damaged bone, the one most of them share). Logged
+/// with everything read, so a wrong pick shows.
+fn learn_head_bone(image: usize, people: &[[u64; 2]]) -> Option<u32> {
+    use crate::natives::{call, is_bound};
+    if let Some(saved) = std::fs::read_to_string(head_bone_path()).ok().and_then(|s| s.trim().parse::<u32>().ok()) {
+        return Some(saved);
+    }
+    if !is_bound("GET_PED_LAST_DAMAGE_BONE") {
+        return None;
+    }
+    let mut seen: Vec<(u32, u32)> = Vec::new();
+    for guid in people {
+        // The out value: written by the game into this buffer.
+        let mut out = Box::new([0u64; 4]);
+        let ptr = out.as_mut_ptr() as u64;
+        let hit = call(image, "GET_PED_LAST_DAMAGE_BONE", &mut [guid[0], guid[1], ptr], 1).is_some_and(|r| r[0] & 0xFF != 0);
+        let bone = out[0] as u32;
+        if hit && bone != 0 {
+            match seen.iter_mut().find(|s| s.0 == bone) {
+                Some(s) => s.1 += 1,
+                None => seen.push((bone, 1)),
+            }
         }
     }
-    format!("pop heads: {popped} within {radius:.0} m{}", if no_head > 0 { format!(" ({no_head} without a head bone)") } else { String::new() })
+    crate::scan::log(&format!("pop heads: last damaged bones seen (bone, people): {seen:?}"));
+    let best = seen.iter().max_by_key(|s| s.1).map(|s| s.0)?;
+    let _ = std::fs::write(head_bone_path(), best.to_string());
+    Some(best)
 }
 
 fn explode_peds(image: usize, radius: f32) -> String {

@@ -168,6 +168,11 @@ const BY_ID: &[(&str, u64)] = &[
     // Pop heads: weapon damage on one bone, as a gunshot to the head does.
     ("APPLY_DAMAGE_TO_PED", 0x29C0_E72B_968E_A831),
     ("GET_PED_BONE_INDEX", 0x41A5_51CE_C0BD_72F7),
+    // The head bone as this game names it, and as it recorded the last hit.
+    ("GET_ENTITY_BONE_INDEX_BY_NAME", 0x3893_EDB1_4535_7016),
+    ("GET_PED_LAST_DAMAGE_BONE", 0x4261_5B63_28A6_9F09),
+    // Bullet power: how much the player's weapons hurt a person.
+    ("SET_PED_TO_PLAYER_WEAPON_DAMAGE_MODIFIER", 0xEE48_4EF5_2885_1B79),
 ];
 
 /// The image's executable sections, as (start, end) addresses.

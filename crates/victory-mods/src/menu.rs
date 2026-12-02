@@ -1197,6 +1197,8 @@ fn label(entry: &Entry) -> String {
         "extras.headshots.test" => "Pop heads: visible test",
         "extras.pop.heads" => "Pop heads nearby",
         "extras.pop.cycle" => "Pop heads: next weapon",
+        "extras.pop.relearn" => "Pop heads: learn the head again",
+        "extras.bulletpower" => "Bullet power",
         "extras.cars.drop" => "Drop cars on people",
         "extras.pop.weapon" => "Pop heads weapon",
         "extras.peds.kill" => "Kill everyone nearby",
@@ -1318,6 +1320,8 @@ fn hint(entry: &Entry) -> &'static str {
         return line;
     }
     match entry {
+        Entry::Action("extras.pop.relearn") => "Forgets the head bone; shoot someone in the head, then press Pop heads",
+        Entry::Choice("extras.bulletpower") => "Your guns hit people this many times harder (one shot counts as several)",
         Entry::Action("extras.gangwar") => "Your squad of 3 against 4 armed enemies (your saved model, or random people)",
         Entry::Choice("extras.boom.type") => "Which kind of blast every explosion here makes; try others for gore",
         Entry::Choice("extras.boom.power") => "How strong every explosion here is",
@@ -1827,6 +1831,7 @@ pub fn install_default() {
             .with(Entry::Action("extras.peds.kill"))
             .with(Entry::Action("extras.pop.heads"))
             .with(Entry::Action("extras.pop.cycle"))
+            .with(Entry::Action("extras.pop.relearn"))
             .with(Entry::Readout("extras.pop.weapon"))
             .with(Entry::Action("extras.explode.peds"))
             .with(Entry::Action("extras.peds.bring"))
