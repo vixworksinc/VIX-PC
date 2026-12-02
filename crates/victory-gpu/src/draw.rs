@@ -4697,8 +4697,11 @@ impl State {
         #[cfg(feature = "diagnostics")]
         let why = |what: &str| crate::pipeline::note_why(format!("indirect kind {kind}: {what}"));
         #[cfg(not(feature = "diagnostics"))]
-        let why = |_: &str| {};
+        let this_pipeline = self.pipeline as This;
+        #[cfg(not(feature = "diagnostics"))]
+        let why = move |what: &str| crate::pipeline::note_indirect_drop(this_pipeline, kind, what);
         let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This) else {
+            crate::pipeline::note_indirect_drop(self.pipeline as This, kind, "no host pipeline (not made, or refused)");
             #[cfg(feature = "diagnostics")]
             crate::pipeline::note_drop(self.pipeline as This);
             return false;

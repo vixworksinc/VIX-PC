@@ -1069,3 +1069,26 @@ mod tests {
         }
     }
 }
+
+/// The shader hashes of a title pipeline, for logs (`[]` for none).
+#[cfg(windows)]
+pub(crate) fn hashes_of(this: This) -> String {
+    if this.is_null() {
+        return "[]".to_owned();
+    }
+    let p = pipeline(this);
+    format!("[{}]", p.shaders.iter().map(|s| format!("{} {}", s.stage, s.hash)).collect::<Vec<_>>().join(", "))
+}
+
+/// Logs a dropped indirect call once per pipeline and reason (VIX-PC: which
+/// of the title's indirect work never runs, outside the diagnostics build).
+#[cfg(windows)]
+pub(crate) fn note_indirect_drop(this: This, kind: u32, reason: &str) {
+    static SEEN: Mutex<Option<std::collections::HashSet<(usize, String)>>> = Mutex::new(None);
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let seen = seen.get_or_insert_with(Default::default);
+    if seen.len() >= 300 || !seen.insert((this as usize, reason.to_owned())) {
+        return;
+    }
+    tracing::info!(pipeline = %hashes_of(this), kind, reason, "an indirect call dropped (logged once per pipeline and reason)");
+}
