@@ -1382,9 +1382,6 @@ fn headshot_everyone(image: usize, radius: f32, test: bool) -> String {
     format!("headshots: {fired} bullets at {} people", people.len())
 }
 fn pop_heads(image: usize, radius: f32) -> String {
-    if !crate::natives::is_bound("EXPLODE_PED_HEAD") {
-        return "pop heads: EXPLODE_PED_HEAD was not found in this build (scan.log says why)".to_owned();
-    }
     // The weapon the game credits: a pump shotgun, by its joaat name.
     let weapon = "weapon_pumpshotgun".bytes().fold(0u32, |mut h, c| {
         h = h.wrapping_add(u32::from(c));
@@ -1399,18 +1396,46 @@ fn pop_heads(image: usize, radius: f32) -> String {
     // The weapon the player carries: a weapon id the game knows. The pump shotgun's hash
     // (a name from older games) did nothing.
     let weapon = pop_weapon(image).map(|w| w.0).or_else(|| crate::weapons::player_best_weapon(image)).unwrap_or(weapon);
-    crate::scan::log(&format!("pop heads: crediting weapon 0x{weapon:08X}"));
+    use crate::natives::{call, is_bound};
+    // Gunshot damage on the head bone, credited to the player and their gun
+    // (APPLY_DAMAGE_TO_PED: ped, damage, armour first, source, weapon, bone): the head-hit
+    // gore builds up from such hits (a pistol popped a head after five), which a plain kill
+    // never makes. Eight hits of 60, the head by its bone tag (31086 in this engine's
+    // games), checked to exist on each person first.
+    if !is_bound("APPLY_DAMAGE_TO_PED") {
+        return "pop heads: the damage function was not found in this build (scan.log says why)".to_owned();
+    }
+    let Some(me) = player_ped_ref(image) else {
+        return "pop heads: no player yet".to_owned();
+    };
+    const HEAD_TAG: u64 = 31086;
     let mut popped = 0;
+    let mut no_head = 0;
     for ped in crate::pedpool::nearby_peds(image, radius, 24) {
         let Some(guid) = crate::pedpool::guid_of(image, ped) else {
             continue;
         };
-        let mut args = [guid[0], guid[1], u64::from(weapon)];
-        if crate::natives::call(image, "EXPLODE_PED_HEAD", &mut args, 0).is_some() {
-            popped += 1;
+        if guid == me {
+            continue;
+        }
+        // The head's bone index on this body (-1: no such bone, e.g. an animal).
+        let index = is_bound("GET_PED_BONE_INDEX")
+            .then(|| call(image, "GET_PED_BONE_INDEX", &mut [guid[0], guid[1], HEAD_TAG], 1))
+            .flatten()
+            .map(|r| r[0] as u32 as i32);
+        if index.is_some_and(|i| i < 0) {
+            no_head += 1;
+            continue;
+        }
+        for _ in 0..8 {
+            call(image, "APPLY_DAMAGE_TO_PED", &mut [guid[0], guid[1], 60, 0, me[0], me[1], u64::from(weapon), HEAD_TAG], 0);
+        }
+        popped += 1;
+        if popped == 1 {
+            crate::scan::log(&format!("pop heads: head bone index {index:?} (tag {HEAD_TAG}), weapon 0x{weapon:08X}"));
         }
     }
-    format!("pop heads: {popped} within {radius:.0} m")
+    format!("pop heads: {popped} within {radius:.0} m{}", if no_head > 0 { format!(" ({no_head} without a head bone)") } else { String::new() })
 }
 
 fn explode_peds(image: usize, radius: f32) -> String {

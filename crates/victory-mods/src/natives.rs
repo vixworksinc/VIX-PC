@@ -165,6 +165,9 @@ const BY_ID: &[(&str, u64)] = &[
     ("TASK_LEAVE_ANY_VEHICLE", 0xC090_DDB8_AFB2_AB20),
     ("SET_PED_KEEP_TASK", 0xF043_FD10_68E2_C789),
     ("SET_PED_COMBAT_ATTRIBUTES", 0xF86A_1FE6_6088_6B8C),
+    // Pop heads: weapon damage on one bone, as a gunshot to the head does.
+    ("APPLY_DAMAGE_TO_PED", 0x29C0_E72B_968E_A831),
+    ("GET_PED_BONE_INDEX", 0x41A5_51CE_C0BD_72F7),
 ];
 
 /// The image's executable sections, as (start, end) addresses.
