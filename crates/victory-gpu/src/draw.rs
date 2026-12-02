@@ -4897,6 +4897,7 @@ impl State {
         if kind == MESH {
             self.mesh_scissor(list, true);
         }
+        let counted = crate::abskip::stats_begin(&list.list, &p.name, "indirect", max);
         let timed = crate::passtime::begin(&list.list, p.pso.as_raw() as usize, &p.name);
         // SAFETY: an open list with everything set; the scratch buffer and
         // host copies are kept alive by the list, and the signature is cached.
@@ -4910,6 +4911,7 @@ impl State {
                 counter.as_ref().map_or(0, |(s, at)| s.offset(*at)),
             )
         };
+        crate::abskip::stats_end(&list.list, counted);
         crate::passtime::end(&list.list, timed);
         if kind == MESH {
             self.mesh_scissor(list, false);
