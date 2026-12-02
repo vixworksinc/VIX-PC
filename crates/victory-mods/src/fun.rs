@@ -155,7 +155,7 @@ fn crowd_factor(choice: Option<&str>) -> Option<f32> {
 }
 
 /// The people around the player: not the player, not anyone on the player's side.
-fn people(image: usize, radius: f32) -> Vec<[u64; 2]> {
+pub(crate) fn people(image: usize, radius: f32) -> Vec<[u64; 2]> {
     let me = player_ped_ref(image);
     nearby_peds(image, radius, MAX_PEOPLE)
         .into_iter()
@@ -230,6 +230,22 @@ fn run(image: usize, request: Request, radius: f32) -> String {
             "carpet bomb: on its way, straight ahead".to_owned()
         }
     }
+}
+
+pub(crate) fn riot(image: usize, radius: f32) -> String {
+    run(image, Request::Riot, radius)
+}
+
+pub(crate) fn shockwave(image: usize, radius: f32) -> String {
+    run(image, Request::Shockwave, radius)
+}
+
+pub(crate) fn lightning(image: usize, radius: f32) -> String {
+    run(image, Request::Lightning, radius)
+}
+
+pub(crate) fn carpet(image: usize) -> String {
+    run(image, Request::Carpet, 0.0)
 }
 
 /// Calls `native` on each person around the player.

@@ -1211,6 +1211,30 @@ fn label(entry: &Entry) -> String {
         "fun.floatcars" => "Floating cars",
         "fun.traffic" => "Traffic",
         "fun.people" => "People",
+        "fun.attackme" => "Everyone attacks you",
+        "fun.come" => "Everyone come here",
+        "fun.jump" => "Everyone jump",
+        "fun.cower" => "Everyone cower",
+        "fun.calm" => "Everyone calm down",
+        "fun.freeze" => "Freeze people",
+        "fun.unfreeze" => "Unfreeze people",
+        "fun.ghost" => "Ghost people",
+        "fun.solid" => "Undo ghost people",
+        "fun.orbit" => "Cars circle you",
+        "fun.follow" => "Cars follow you",
+        "fun.bounce" => "Bouncing cars",
+        "fun.quake" => "Earthquake",
+        "fun.cars.go" => "Launch cars forward",
+        "fun.cars.back" => "Launch cars backwards",
+        "fun.cars.freeze" => "Freeze cars",
+        "fun.cars.unfreeze" => "Unfreeze cars",
+        "fun.cars.doors" => "Open all doors",
+        "fun.cars.doorsoff" => "Break all doors off",
+        "fun.cars.engines" => "Kill engines",
+        "fun.fireworks" => "Fireworks",
+        "fun.chaos" => "Chaos mode",
+        "fun.fastday" => "Fast day",
+        "fun.storm" => "Lightning storm",
         "script.log" => "Script log",
         "script.status" => "Status",
         "script.mark.start" => "Mark: mission started",
@@ -1362,6 +1386,32 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Toggle("fun.floatcars") => "Up to 12 nearby cars hang in the air until you switch it off",
         Entry::Choice("fun.traffic") => "How many cars the game makes",
         Entry::Choice("fun.people") => "How many people the game makes",
+        Entry::Submenu("Crowd Control") => "Orders for the people around you",
+        Entry::Submenu("Car Tricks") => "Cars that circle you, follow you, bounce, shake and more",
+        Entry::Action("fun.attackme") => "The people around you attack you",
+        Entry::Action("fun.come") => "The people around you walk over to you",
+        Entry::Action("fun.jump") => "The people around you jump",
+        Entry::Action("fun.cower") => "The people around you cower for 15 s",
+        Entry::Action("fun.calm") => "The people around you stop what they are doing",
+        Entry::Action("fun.freeze") => "The people around you cannot move",
+        Entry::Action("fun.unfreeze") => "Lets everyone you froze move again",
+        Entry::Action("fun.ghost") => "Makes the people around you see-through",
+        Entry::Action("fun.solid") => "Makes the people around you look normal again",
+        Entry::Toggle("fun.orbit") => "Up to 12 nearby cars fly in a circle around you",
+        Entry::Toggle("fun.follow") => "Up to 12 nearby cars slide after you (never closer than 10 m)",
+        Entry::Toggle("fun.bounce") => "Up to 12 nearby cars hop up and down",
+        Entry::Toggle("fun.quake") => "Up to 12 nearby cars shake about",
+        Entry::Action("fun.cars.go") => "Nearby cars shoot forward",
+        Entry::Action("fun.cars.back") => "Nearby cars shoot backwards",
+        Entry::Action("fun.cars.freeze") => "Nearby cars cannot move",
+        Entry::Action("fun.cars.unfreeze") => "Lets every car you froze move again",
+        Entry::Action("fun.cars.doors") => "Opens every door on nearby cars",
+        Entry::Action("fun.cars.doorsoff") => "Breaks every door off nearby cars",
+        Entry::Action("fun.cars.engines") => "Switches off the engines of nearby cars",
+        Entry::Toggle("fun.fireworks") => "Explosions high in the sky around you",
+        Entry::Toggle("fun.chaos") => "Something random happens every 12 s",
+        Entry::Toggle("fun.fastday") => "A whole day goes by in about a minute and a half",
+        Entry::Toggle("fun.storm") => "Lightning flashes all around you",
         Entry::Submenu("Missions") => "Records the game's scripts, to work out a mission skip",
         Entry::Toggle("script.log") => "Writes down which scripts start and stop (off at every start)",
         Entry::Action("script.mark.start") => "Press right after a mission begins",
@@ -1895,6 +1945,8 @@ pub fn install_default() {
             .with(Entry::Action("extras.peds.hide"))
             .with(Entry::Action("extras.peds.show"))
             .with(Entry::Submenu("More Mayhem"))
+            .with(Entry::Submenu("Crowd Control"))
+            .with(Entry::Submenu("Car Tricks"))
             .with(Entry::Submenu("Chaos"))
             .with(Entry::Readout("extras.status")),
     );
@@ -1922,6 +1974,7 @@ pub fn install_default() {
         }
     }
     crate::fun::install(&mut menu);
+    crate::fun2::install(&mut menu);
     promote(&mut menu, "World", &[Entry::Submenu("Weather")]);
     // Two more on the Vehicles page, after Repair.
     if let Some(page) = menu.pages.iter_mut().find(|p| p.name == "Vehicles") {
@@ -1982,8 +2035,22 @@ pub fn install_default() {
 
 /// Switches that act on the player at once and are not carried over from the last run:
 /// a saved Fly switched no-clip on while the world was still loading.
-const START_OFF: [&str; 6] =
-    ["player.fly", "player.god", "extras.meteor", "extras.blackhole", "fun.floatcars", "script.log"];
+const START_OFF: [&str; 14] = [
+    "player.fly",
+    "player.god",
+    "extras.meteor",
+    "extras.blackhole",
+    "fun.floatcars",
+    "fun.orbit",
+    "fun.follow",
+    "fun.bounce",
+    "fun.quake",
+    "fun.fireworks",
+    "fun.chaos",
+    "fun.fastday",
+    "fun.storm",
+    "script.log",
+];
 
 /// Moves `first` (those the page has, in that order) to the top of page `name`,
 /// the rest keeping their order beneath.

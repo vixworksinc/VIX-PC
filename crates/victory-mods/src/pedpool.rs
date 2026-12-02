@@ -1913,7 +1913,7 @@ pub(crate) fn warp_entity_ref_no_offset(image: usize, guid: [u64; 2], pos: [f32;
     invoke_slots(image, SET_COORDS_NO_OFFSET_RVA, &mut args, 0);
 }
 
-fn freeze_entity_ref(image: usize, guid: [u64; 2], freeze: bool) {
+pub(crate) fn freeze_entity_ref(image: usize, guid: [u64; 2], freeze: bool) {
     let mut args = [guid[0], guid[1], u64::from(freeze)];
     invoke_slots(image, FREEZE_ENTITY_RVA, &mut args, 0);
 }

@@ -298,6 +298,17 @@ fn set_clock(image: usize, hour: u32, minute: u32, log: bool) -> (u64, u64) {
     (read_hour, read_minute)
 }
 
+/// Moves the clock on by `minutes` (the Fast day switch).
+pub(crate) fn advance_clock(image: usize, minutes: u64) {
+    let hour = invoke_slots(image, GET_CLOCK_HOURS_RVA, &mut [], 1)[0] & 0xFFFF;
+    let minute = invoke_slots(image, GET_CLOCK_MINUTES_RVA, &mut [], 1)[0] & 0xFFFF;
+    if hour > 23 || minute > 59 {
+        return;
+    }
+    let at = (hour * 60 + minute + minutes) % 1440;
+    invoke_slots(image, SET_CLOCK_TIME_RVA, &mut [at / 60, at % 60, 0, 0], 0);
+}
+
 /// Re-sets the held time about once a second. The game's own clock advances
 /// between sets, so the minute stays put without touching PAUSE_CLOCK.
 fn hold_clock(image: usize) {

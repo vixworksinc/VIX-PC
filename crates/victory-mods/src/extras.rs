@@ -257,6 +257,7 @@ pub fn tick() {
         let mut menu = menu::global();
         let radius = radius_choice(&menu);
         crate::fun::poll(&mut menu, radius);
+        crate::fun2::poll(&mut menu, radius);
         if menu.take_action("extras.heal") || menu.take_action("extras.chaos.heal") {
             request = Some(Request::Heal);
         } else if menu.take_action("extras.wanted.clear") || menu.take_action("extras.chaos.wanted")
@@ -719,7 +720,7 @@ pub(crate) fn boom_at(image: usize, at: [f32; 3]) {
 }
 
 /// A small pseudo-random number in 0..1 (xorshift on the clock).
-fn rand01() -> f32 {
+pub(crate) fn rand01() -> f32 {
     static SEED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0x9E37_79B9_7F4A_7C15);
     let mut x = SEED.load(std::sync::atomic::Ordering::Relaxed)
         ^ std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
@@ -847,6 +848,7 @@ pub fn script_thread_tick(image: usize) {
     fx_tick(image);
     bullet_power_tick(image);
     crate::fun::script_thread_tick(image);
+    crate::fun2::script_thread_tick(image);
     hold_switches(image);
 }
 
