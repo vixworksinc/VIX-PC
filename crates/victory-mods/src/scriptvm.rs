@@ -371,6 +371,7 @@ unsafe extern "system" fn program_link_detour(program: *mut u8) {
         if let Ok(mut map) = PROGRAMS.get_or_init(|| Mutex::new(HashMap::new())).lock() {
             map.insert(hash, addr);
         }
+        crate::scriptlog::note_loaded(hash);
     }
 }
 
@@ -389,6 +390,10 @@ unsafe extern "system" fn script_call_detour(
     // SAFETY: trampoline built by `Hook::install_verified` for `script_call`.
     let orig: ScriptCallFn = unsafe { std::mem::transmute(orig_addr) };
 
+    if !fn_ref.is_null() {
+        // SAFETY: the game's own function reference, live for this call.
+        crate::scriptlog::note_call(unsafe { (*fn_ref).program });
+    }
     let prev_depth = CALL_DEPTH.with(|d| {
         let cur = d.get();
         d.set(cur.saturating_add(1));
@@ -401,6 +406,16 @@ unsafe extern "system" fn script_call_detour(
         maybe_tick(thread as usize);
     }
     result
+}
+
+/// The name hash of a linked program, or `None` when `program` is not one.
+pub fn program_hash(program: usize) -> Option<u32> {
+    if program < 0x1_0000
+        || read_u16(program + PROG_RESOURCE_VERSION) != Some(PROG_RESOURCE_VERSION_EXPECTED)
+    {
+        return None;
+    }
+    read_u32(program + PROG_NAME_HASH)
 }
 
 fn maybe_tick(thread: usize) {
@@ -457,6 +472,7 @@ fn maybe_tick(thread: usize) {
             crate::pedpool::poll_deletions(image);
             crate::pedpool::cpp_selftest(image);
             crate::extras::script_thread_tick(image);
+            crate::scriptlog::script_thread_tick(image, now);
         }
         CURRENT_TICK_THREAD.with(|t| t.set(0));
     }

@@ -1202,6 +1202,11 @@ fn label(entry: &Entry) -> String {
         "extras.pop.heads" => "Pop heads nearby",
         "extras.pop.cycle" => "Pop heads: next weapon",
         "extras.pop.relearn" => "Pop heads: learn the head again",
+        "script.log" => "Script log",
+        "script.status" => "Status",
+        "script.mark.start" => "Mark: mission started",
+        "script.mark.pass" => "Mark: mission passed",
+        "script.mark.fail" => "Mark: mission failed",
         "extras.dismember" => "Dismember nearby",
         "extras.dismember.how" => "Dismember: method",
         "extras.bulletpower" => "Bullet power",
@@ -1337,6 +1342,11 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Toggle("extras.blackhole") => "Up to 12 nearby cars swirl into a vortex in front of you",
         Entry::Action("extras.airstrike") => "A carpet of explosions on your map marker",
         Entry::Toggle("extras.nitro") => "In a vehicle, hold N for a rocket boost",
+        Entry::Submenu("Missions") => "Records the game's scripts, to work out a mission skip",
+        Entry::Toggle("script.log") => "Writes down which scripts start and stop (off at every start)",
+        Entry::Action("script.mark.start") => "Press right after a mission begins",
+        Entry::Action("script.mark.pass") => "Press right after a mission is passed",
+        Entry::Action("script.mark.fail") => "Press right after a mission is failed",
         Entry::Submenu("Mayhem") => "Everything that hits the people and cars around you",
         Entry::Submenu("Player") => "God mode, fly, teleport, invisible, health, wanted level, fast run",
         Entry::Submenu("Menu Settings") => "This panel: look, overlay, profiles, config, diagnostics",
@@ -1612,6 +1622,7 @@ pub fn install_default() {
             .with(Entry::Submenu("Weapons"))
             .with(Entry::Submenu("Mayhem"))
             .with(Entry::Submenu("World"))
+            .with(Entry::Submenu("Missions"))
             .with(Entry::Submenu("Wardrobe"))
             .with(Entry::Submenu("Spawners"))
             .with(Entry::Submenu("Emotes"))
@@ -1832,6 +1843,14 @@ pub fn install_default() {
     // Mayhem: everything that acts on the people and cars around the player, the radius
     // first; the timed Chaos effects (upstream's, never linked) inside it.
     menu.add_page(
+        Page::new("Missions")
+            .with(Entry::Toggle("script.log"))
+            .with(Entry::Action("script.mark.start"))
+            .with(Entry::Action("script.mark.pass"))
+            .with(Entry::Action("script.mark.fail"))
+            .with(Entry::Readout("script.status")),
+    );
+    menu.add_page(
         Page::new("Mayhem")
             .with(Entry::Action("extras.gangwar"))
             .with(Entry::Toggle("extras.meteor"))
@@ -1942,7 +1961,8 @@ pub fn install_default() {
 
 /// Switches that act on the player at once and are not carried over from the last run:
 /// a saved Fly switched no-clip on while the world was still loading.
-const START_OFF: [&str; 4] = ["player.fly", "player.god", "extras.meteor", "extras.blackhole"];
+const START_OFF: [&str; 5] =
+    ["player.fly", "player.god", "extras.meteor", "extras.blackhole", "script.log"];
 
 /// Moves `first` (those the page has, in that order) to the top of page `name`,
 /// the rest keeping their order beneath.

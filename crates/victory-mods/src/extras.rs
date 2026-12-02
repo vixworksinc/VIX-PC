@@ -324,6 +324,12 @@ pub fn tick() {
             request = Some(Request::NextPopWeapon);
         } else if menu.take_action("extras.pop.heads") {
             request = Some(Request::PopHeads(radius_choice(&menu)));
+        } else if menu.take_action("script.mark.start") {
+            menu.notify(crate::scriptlog::mark("mission started"));
+        } else if menu.take_action("script.mark.pass") {
+            menu.notify(crate::scriptlog::mark("mission passed"));
+        } else if menu.take_action("script.mark.fail") {
+            menu.notify(crate::scriptlog::mark("mission failed"));
         } else if menu.take_action("extras.dismember") {
             request = Some(Request::Dismember(radius_choice(&menu)));
         } else if menu.take_action("extras.pop.relearn") {

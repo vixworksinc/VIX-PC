@@ -51,6 +51,7 @@ pub mod player;
 #[allow(unused, function_casts_as_integer)] // upstream's code, kept as it is
 pub mod scan;
 #[allow(unused, function_casts_as_integer)] // upstream's code, kept as it is
+pub mod scriptlog;
 pub mod scriptvm;
 #[allow(unused, function_casts_as_integer)] // upstream's code, kept as it is
 pub mod shvi_cmd;

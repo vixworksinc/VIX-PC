@@ -106,6 +106,7 @@ too.
 | **Vehicles** | nitro (hold N), escort convoy (the 2 nearest cars, with armed drivers that follow you and get out to fight anyone who shoots them), bring the nearest vehicle, enter, add a random passenger, repair (yours or every car nearby), hop, flip, boost, spawn vehicles (aircraft spawn in the air with you in them) |
 | **Weapons** | your own set of guns (try them one by one, keep the ones you like, give only those), bullet power (your guns hit people up to 25 times harder), every gun at once, infinite clip, refills, loadouts |
 | **Mayhem** | gang war (your bodyguard squad against 4 armed enemies, both sides starting at once), meteor shower, airstrike on your map marker, black hole, and everything around you, within a radius you pick: kill, pop heads, blow up people or cars, bring everyone to you, launch cars, car rain, explosion ring, hide or show people, timed chaos effects |
+| **Missions** | a script log (off until you turn it on) that records which of the game's scripts start and stop, with your own marks; it changes nothing |
 | **World** | weather, time, game speed |
 | **Wardrobe** | outfits, strip (you or everyone nearby), character models |
 | **Spawners** | save the model of any person or animal near you (an alligator in the swamp) and spawn it anywhere, bodyguards (armed, follow you and fight), clones, people and props |

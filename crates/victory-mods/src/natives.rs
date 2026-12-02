@@ -181,6 +181,10 @@ const BY_ID: &[(&str, u64)] = &[
     // Give full loadout: ammunition for every gun handed over.
     ("GET_PED_AMMO_TYPE_FROM_WEAPON", 0xCD94_608B_8015_2C74),
     ("SET_PED_AMMO_BY_TYPE", 0xEE18_9281_A02E_1E0F),
+    // Script log: the game's own list of its running scripts (read only).
+    ("SCRIPT_THREAD_ITERATOR_RESET", 0x2327_97B2_C6C7_D147),
+    ("SCRIPT_THREAD_ITERATOR_GET_NEXT_THREAD_ID", 0x817C_8283_C31C_04E9),
+    ("_GET_HASH_OF_THREAD", 0xCA4D_7C2F_8DB3_4762),
 ];
 
 /// The image's executable sections, as (start, end) addresses.
