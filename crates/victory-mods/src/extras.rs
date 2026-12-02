@@ -849,6 +849,7 @@ pub fn script_thread_tick(image: usize) {
     bullet_power_tick(image);
     crate::fun::script_thread_tick(image);
     crate::fun2::script_thread_tick(image);
+    crate::grenade::script_thread_tick(image);
     hold_switches(image);
 }
 
@@ -1423,7 +1424,7 @@ fn pop_heads(image: usize, radius: f32) -> String {
 
 /// Dismember's ways (`extras.dismember.how`), each tried on its own so one that does nothing
 /// (or worse) leaves the others usable.
-const DISMEMBER_HOW: &[&str] = &["Head shots", "Explode head", "Break apart"];
+const DISMEMBER_HOW: &[&str] = &["Grenade", "Head shots", "Explode head", "Break apart"];
 
 /// Tries to break the people around the player apart, by the chosen way:
 /// - Head shots: head hits counted 100 times harder (_SET_PED_HEADSHOT_DAMAGE_MULTIPLIER),
@@ -1455,6 +1456,41 @@ fn dismember(image: usize, radius: f32) -> String {
     };
     let mut done = 0;
     match how.as_str() {
+        "Grenade" => {
+            let Some(mine) = entity_coords_native(image, me) else {
+                return "dismember: no position".to_owned();
+            };
+            let kind = crate::grenade::kind();
+            for g in &people {
+                if is_ally(*g) {
+                    continue;
+                }
+                let Some(at) = entity_coords_native(image, *g) else {
+                    continue;
+                };
+                let away = ((at[0] - mine[0]).powi(2) + (at[1] - mine[1]).powi(2) + (at[2] - mine[2]).powi(2)).sqrt();
+                if away < 8.0 {
+                    continue;
+                }
+                allow_breaking(*g);
+                // On the ground beside their feet, where a thrown grenade lies.
+                let mut args = [
+                    crate::scriptvm::pack_xy(at[0] + 0.2, at[1]),
+                    u64::from((at[2] - 0.8).to_bits()),
+                    u64::from(kind.unwrap_or(0)),
+                    u64::from(1.0f32.to_bits()),
+                    1,
+                    0,
+                    u64::from(1.0f32.to_bits()),
+                ];
+                invoke_slots(image, ADD_EXPLOSION_RVA, &mut args, 0);
+                done += 1;
+            }
+            crate::scan::log(&format!("dismember (grenade): {done} people, explosion type {kind:?}"));
+            if kind.is_none() {
+                return format!("dismember: {done} grenades of a guessed kind; use Learn grenade first");
+            }
+        }
         "Explode head" => {
             if !is_bound("EXPLODE_PED_HEAD") {
                 return "dismember: the head function was not found in this build".to_owned();

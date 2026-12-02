@@ -180,6 +180,9 @@ const BY_ID: &[(&str, u64)] = &[
     // Give full loadout: ammunition for every gun handed over.
     ("GET_PED_AMMO_TYPE_FROM_WEAPON", 0xCD94_608B_8015_2C74),
     ("SET_PED_AMMO_BY_TYPE", 0xEE18_9281_A02E_1E0F),
+    // Learn grenade: which explosion types are going off.
+    ("IS_EXPLOSION_ACTIVE_IN_AREA", 0x4005_500F_2691_7D51),
+    ("IS_EXPLOSION_IN_AREA", 0xEC5D_A52C_7C6E_45BC),
     // More Mayhem.
     ("TASK_HANDS_UP", 0x8658_06EF_0D15_4CE6),
     ("START_ENTITY_FIRE", 0x5BB2_97DD_3B23_8BE7),

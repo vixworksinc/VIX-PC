@@ -2236,9 +2236,15 @@ pub fn script_player_tick(image: usize) {
                 let flat = ((cur[0] - from[0]).powi(2) + (cur[1] - from[1]).powi(2)).sqrt() / secs;
                 let rise = (cur[2] - from[2]) / secs;
                 say(format!(
-                    "noclip: asked {:.0} m/s, got {flat:.1} sideways and {rise:.1} up ({})",
+                    "noclip: asked {:.0} m/s, got {flat:.1} sideways and {rise:.1} up ({}, keys {})",
                     speed.min(NOCLIP_MAX_MPS),
-                    if target_guid == ped_guid { "on foot" } else { "vehicle" }
+                    if target_guid == ped_guid { "on foot" } else { "vehicle" },
+                    [(KEY_BIT_W, "W"), (KEY_BIT_A, "A"), (KEY_BIT_S, "S"), (KEY_BIT_D, "D"), (KEY_BIT_SPACE, "Space"), (KEY_BIT_SHIFT, "Shift")]
+                        .iter()
+                        .filter(|(bit, _)| keys & bit != 0)
+                        .map(|(_, name)| *name)
+                        .collect::<Vec<_>>()
+                        .join("+")
                 ));
                 st.measured = Some((now, cur, keys));
             }

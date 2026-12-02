@@ -1235,6 +1235,8 @@ fn label(entry: &Entry) -> String {
         "fun.chaos" => "Chaos mode",
         "fun.fastday" => "Fast day",
         "fun.storm" => "Lightning storm",
+        "grenade.learn" => "Learn grenade",
+        "grenade.status" => "Grenade",
         "script.log" => "Script log",
         "script.status" => "Status",
         "script.mark.start" => "Mark: mission started",
@@ -1412,6 +1414,7 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Toggle("fun.chaos") => "Something random happens every 12 s",
         Entry::Toggle("fun.fastday") => "A whole day goes by in about a minute and a half",
         Entry::Toggle("fun.storm") => "Lightning flashes all around you",
+        Entry::Toggle("grenade.learn") => "Switch on, throw one frag grenade: the menu learns its blast",
         Entry::Submenu("Missions") => "Records the game's scripts, to work out a mission skip",
         Entry::Toggle("script.log") => "Writes down which scripts start and stop (off at every start)",
         Entry::Action("script.mark.start") => "Press right after a mission begins",
@@ -1932,6 +1935,8 @@ pub fn install_default() {
             .with(Entry::Action("extras.peds.kill"))
             .with(Entry::Action("extras.dismember"))
             .with(Entry::Choice("extras.dismember.how"))
+            .with(Entry::Toggle("grenade.learn"))
+            .with(Entry::Readout("grenade.status"))
             .with(Entry::Action("extras.pop.heads"))
             .with(Entry::Action("extras.pop.cycle"))
             .with(Entry::Readout("extras.pop.weapon"))
@@ -2035,7 +2040,8 @@ pub fn install_default() {
 
 /// Switches that act on the player at once and are not carried over from the last run:
 /// a saved Fly switched no-clip on while the world was still loading.
-const START_OFF: [&str; 14] = [
+const START_OFF: [&str; 15] = [
+    "grenade.learn",
     "player.fly",
     "player.god",
     "extras.meteor",

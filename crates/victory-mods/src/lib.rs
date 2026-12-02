@@ -35,6 +35,7 @@ pub mod fun;
 pub mod fun2;
 pub mod features;
 #[allow(unused, function_casts_as_integer)] // upstream's code, kept as it is
+pub mod grenade;
 pub mod hooks;
 pub mod keys;
 pub mod menu;

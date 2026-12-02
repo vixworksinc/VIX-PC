@@ -392,7 +392,8 @@ unsafe extern "system" fn script_call_detour(
 
     if !fn_ref.is_null() {
         // SAFETY: the game's own function reference, live for this call.
-        crate::scriptlog::note_call(unsafe { (*fn_ref).program });
+        let (program, offset) = unsafe { ((*fn_ref).program, (*fn_ref).offset) };
+        crate::scriptlog::note_call(program, offset);
     }
     let prev_depth = CALL_DEPTH.with(|d| {
         let cur = d.get();

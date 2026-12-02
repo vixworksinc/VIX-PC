@@ -16,6 +16,8 @@ use crate::natives;
 const LOOK_MS: u64 = 1000;
 /// A program nobody called for this long counts as quiet.
 const QUIET_MS: u64 = 10_000;
+/// A function not called for this long is written down again at its next call.
+const FUNCTION_QUIET_MS: u64 = 60_000;
 /// A bound on the walk over the game's threads.
 const MAX_THREADS: usize = 1024;
 /// The file stops growing here.
@@ -23,7 +25,7 @@ const MAX_BYTES: u64 = 16 << 20;
 
 static ON: AtomicBool = AtomicBool::new(false);
 static LAST_LOOK: AtomicU64 = AtomicU64::new(0);
-static CALLS: Mutex<Option<HashMap<usize, u64>>> = Mutex::new(None);
+static CALLS: Mutex<Option<HashMap<(usize, u32), u64>>> = Mutex::new(None);
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 struct State {
@@ -32,6 +34,8 @@ struct State {
     threads: BTreeMap<u32, u32>,
     /// Program hash -> when it was last called (ms since the log began).
     active: BTreeMap<u32, u64>,
+    /// Function (program hash, offset) -> when it was last called.
+    functions: BTreeMap<(u32, u32), u64>,
 }
 
 fn path() -> std::path::PathBuf {
@@ -56,12 +60,12 @@ fn write(lines: &[String]) {
 
 /// Called for every script call; costs one load while the log is off.
 #[inline]
-pub fn note_call(program: usize) {
+pub fn note_call(program: usize, offset: u32) {
     if !ON.load(Ordering::Relaxed) {
         return;
     }
     if let Ok(mut calls) = CALLS.lock() {
-        *calls.get_or_insert_with(HashMap::new).entry(program).or_insert(0) += 1;
+        *calls.get_or_insert_with(HashMap::new).entry((program, offset)).or_insert(0) += 1;
     }
 }
 
@@ -139,6 +143,7 @@ pub fn script_thread_tick(image: usize, now_ms: u64) {
         began: Instant::now(),
         threads: BTreeMap::new(),
         active: BTreeMap::new(),
+        functions: BTreeMap::new(),
     });
     let ms = state.began.elapsed().as_millis() as u64;
     let at = format!("{:9.1}s", ms as f32 / 1000.0);
@@ -160,12 +165,17 @@ pub fn script_thread_tick(image: usize, now_ms: u64) {
         }
         state.threads = now;
     }
-    for (program, count) in called {
+    for ((program, offset), count) in called {
         let Some(hash) = crate::scriptvm::program_hash(program) else {
             continue;
         };
         if state.active.insert(hash, ms).is_none() {
             lines.push(format!("{at} active program {hash:08X} ({count} calls)"));
+        }
+        // A function's first call, and again after a minute without one.
+        let last = state.functions.insert((hash, offset), ms);
+        if last.is_none_or(|last| ms.saturating_sub(last) > FUNCTION_QUIET_MS) {
+            lines.push(format!("{at} func   {hash:08X}+{offset:05X} ({count} calls)"));
         }
     }
     state.active.retain(|hash, last| {
