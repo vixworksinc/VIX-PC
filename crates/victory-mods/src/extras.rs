@@ -72,6 +72,7 @@ enum Request {
     ExplodeAhead,
     ExplodePeds(f32),
     PopHeads(f32),
+    Dismember(f32),
     NextPopWeapon,
     Headshots(f32),
     HeadshotTest(f32),
@@ -190,6 +191,7 @@ pub fn install(menu: &mut menu::Menu) {
     menu.set_options("extras.boom.type", BOOM_TYPES);
     menu.set_options("extras.boom.power", &["1x", "3x", "10x"]);
     menu.set_options("extras.bulletpower", &["1x", "2x", "5x", "10x", "25x"]);
+    menu.set_options("extras.dismember.how", DISMEMBER_HOW);
     for page in menu.pages.iter_mut() {
         if page.name == "Weapons" {
             let at = 1.min(page.entries.len());
@@ -322,6 +324,8 @@ pub fn tick() {
             request = Some(Request::NextPopWeapon);
         } else if menu.take_action("extras.pop.heads") {
             request = Some(Request::PopHeads(radius_choice(&menu)));
+        } else if menu.take_action("extras.dismember") {
+            request = Some(Request::Dismember(radius_choice(&menu)));
         } else if menu.take_action("extras.pop.relearn") {
             let _ = std::fs::remove_file(head_bone_path());
             notify("pop heads: head bone forgotten; shoot someone in the head, then press Pop heads".to_owned());
@@ -930,6 +934,7 @@ fn run(image: usize, request: Request) -> String {
         Request::ExplodeAhead => explode_ahead(image),
         Request::ExplodePeds(radius) => explode_peds(image, radius),
         Request::PopHeads(radius) => pop_heads(image, radius),
+        Request::Dismember(radius) => dismember(image, radius),
         Request::NextPopWeapon => next_pop_weapon(image),
         Request::Headshots(radius) => headshot_everyone(image, radius, false),
         Request::HeadshotTest(radius) => headshot_everyone(image, radius, true),
@@ -1460,6 +1465,107 @@ fn pop_heads(image: usize, radius: f32) -> String {
     format!("pop heads: {popped} within {radius:.0} m{}{hint}", if no_head > 0 { format!(" ({no_head} without a head bone)") } else { String::new() })
 }
 
+/// Dismember's ways (`extras.dismember.how`), each tried on its own so one that does nothing
+/// (or worse) leaves the others usable.
+const DISMEMBER_HOW: &[&str] = &["Head shots", "Explode head", "Break apart"];
+
+/// Tries to break the people around the player apart, by the chosen way:
+/// - Head shots: head hits counted 100 times harder (_SET_PED_HEADSHOT_DAMAGE_MULTIPLIER),
+///   the body's fragments allowed to break (SET_DISABLE_FRAG_DAMAGE off), then gunshot
+///   damage on the head bone (as Pop heads).
+/// - Explode head: EXPLODE_PED_HEAD with each gun the player carries in turn; the game pops
+///   a head only for weapons made to (a sniper rifle in this engine's older games).
+/// - Break apart: fragments allowed to break, then every fragment bone broken
+///   (BREAK_ALL_OBJECT_FRAGMENT_BONES): made for breakable objects; bodies are fragments too.
+/// What each did is logged.
+fn dismember(image: usize, radius: f32) -> String {
+    use crate::natives::{call, is_bound};
+    let how = menu::choice("extras.dismember.how").unwrap_or("Head shots").to_owned();
+    let Some(me) = player_ped_ref(image) else {
+        return "dismember: no player yet".to_owned();
+    };
+    let people: Vec<[u64; 2]> = crate::pedpool::nearby_peds(image, radius, 16)
+        .into_iter()
+        .filter_map(|ped| crate::pedpool::guid_of(image, ped))
+        .filter(|g| *g != me)
+        .collect();
+    if people.is_empty() {
+        return format!("dismember: nobody within {radius:.0} m");
+    }
+    let allow_breaking = |g: [u64; 2]| {
+        if is_bound("SET_DISABLE_FRAG_DAMAGE") {
+            call(image, "SET_DISABLE_FRAG_DAMAGE", &mut [g[0], g[1], 0], 0);
+        }
+    };
+    let mut done = 0;
+    match how.as_str() {
+        "Explode head" => {
+            if !is_bound("EXPLODE_PED_HEAD") {
+                return "dismember: the head function was not found in this build".to_owned();
+            }
+            let guns = crate::weapons::carried_weapons(image);
+            if guns.is_empty() {
+                return "dismember: carry some guns first (Weapons: give full loadout)".to_owned();
+            }
+            for g in &people {
+                allow_breaking(*g);
+                for gun in &guns {
+                    call(image, "EXPLODE_PED_HEAD", &mut [g[0], g[1], u64::from(*gun)], 0);
+                }
+                done += 1;
+            }
+            crate::scan::log(&format!("dismember (explode head): {done} people, {} guns each", guns.len()));
+        }
+        "Break apart" => {
+            if !is_bound("BREAK_ALL_OBJECT_FRAGMENT_BONES") {
+                return "dismember: the break function was not found in this build".to_owned();
+            }
+            for g in &people {
+                allow_breaking(*g);
+                call(image, "BREAK_ALL_OBJECT_FRAGMENT_BONES", &mut [g[0], g[1]], 0);
+                done += 1;
+            }
+            crate::scan::log(&format!("dismember (break apart): {done} people"));
+        }
+        _ => {
+            if !is_bound("APPLY_DAMAGE_TO_PED") {
+                return "dismember: the damage function was not found in this build".to_owned();
+            }
+            let weapon = pop_weapon(image).map(|w| w.0).or_else(|| crate::weapons::player_best_weapon(image)).unwrap_or(0);
+            let learned = learn_head_bone(image, &people);
+            for g in &people {
+                allow_breaking(*g);
+                if is_bound("_SET_PED_HEADSHOT_DAMAGE_MULTIPLIER") {
+                    call(image, "_SET_PED_HEADSHOT_DAMAGE_MULTIPLIER", &mut [g[0], g[1], u64::from(100.0f32.to_bits())], 0);
+                }
+                let bone = learned.or_else(|| {
+                    is_bound("GET_ENTITY_BONE_INDEX_BY_NAME")
+                        .then(|| call(image, "GET_ENTITY_BONE_INDEX_BY_NAME", &mut [g[0], g[1], u64::from(joaat("SKEL_Head"))], 1))
+                        .flatten()
+                        .map(|r| r[0] as u32)
+                        .filter(|i| (*i as i32) >= 0)
+                });
+                let Some(bone) = bone else { continue };
+                for _ in 0..8 {
+                    call(image, "APPLY_DAMAGE_TO_PED", &mut [g[0], g[1], 100, 0, me[0], me[1], u64::from(weapon), u64::from(bone)], 0);
+                }
+                done += 1;
+            }
+            let by_headshot = people
+                .iter()
+                .filter(|g| {
+                    is_bound("_PED_WAS_KILLED_BY_HEADSHOT")
+                        && call(image, "_PED_WAS_KILLED_BY_HEADSHOT", &mut [g[0], g[1]], 1).is_some_and(|r| r[0] & 0xFF != 0)
+                })
+                .count();
+            crate::scan::log(&format!(
+                "dismember (head shots): {done} people, bone {learned:?}, weapon 0x{weapon:08X}, {by_headshot} counted as killed by a headshot"
+            ));
+        }
+    }
+    format!("dismember ({how}): {done} within {radius:.0} m")
+}
+
 /// Bullet power (`extras.bulletpower`): every person within 120 m takes the chosen times
 /// more damage from the player's weapons (SET_PED_TO_PLAYER_WEAPON_DAMAGE_MODIFIER), so one
 /// shot counts as several. Checked every second; a person is set once (by their body's
@@ -1498,6 +1604,13 @@ fn bullet_power_tick(image: usize) {
             continue;
         };
         call(image, "SET_PED_TO_PLAYER_WEAPON_DAMAGE_MODIFIER", &mut [guid[0], guid[1], u64::from(power.to_bits())], 0);
+        // Head hits counted as hard, and the body allowed to break.
+        if is_bound("_SET_PED_HEADSHOT_DAMAGE_MULTIPLIER") {
+            call(image, "_SET_PED_HEADSHOT_DAMAGE_MULTIPLIER", &mut [guid[0], guid[1], u64::from(power.to_bits())], 0);
+        }
+        if power > 1.0 && is_bound("SET_DISABLE_FRAG_DAMAGE") {
+            call(image, "SET_DISABLE_FRAG_DAMAGE", &mut [guid[0], guid[1], 0], 0);
+        }
         state.2.push(ped);
     }
     // People long gone: forgotten (their bodies' addresses come back for new people).

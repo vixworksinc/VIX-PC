@@ -173,6 +173,11 @@ const BY_ID: &[(&str, u64)] = &[
     ("GET_PED_LAST_DAMAGE_BONE", 0x4261_5B63_28A6_9F09),
     // Bullet power: how much the player's weapons hurt a person.
     ("SET_PED_TO_PLAYER_WEAPON_DAMAGE_MODIFIER", 0xEE48_4EF5_2885_1B79),
+    // Dismember: head hits counted harder, the body's fragments allowed to break, broken.
+    ("_SET_PED_HEADSHOT_DAMAGE_MULTIPLIER", 0xDC47_45A9_D456_E737),
+    ("SET_DISABLE_FRAG_DAMAGE", 0xDE3E_9304_FE45_C512),
+    ("BREAK_ALL_OBJECT_FRAGMENT_BONES", 0xBE5A_A490_7B9D_41DC),
+    ("_PED_WAS_KILLED_BY_HEADSHOT", 0xCA87_839B_F905_6B37),
 ];
 
 /// The image's executable sections, as (start, end) addresses.

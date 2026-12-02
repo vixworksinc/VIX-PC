@@ -1198,6 +1198,8 @@ fn label(entry: &Entry) -> String {
         "extras.pop.heads" => "Pop heads nearby",
         "extras.pop.cycle" => "Pop heads: next weapon",
         "extras.pop.relearn" => "Pop heads: learn the head again",
+        "extras.dismember" => "Dismember nearby",
+        "extras.dismember.how" => "Dismember: method",
         "extras.bulletpower" => "Bullet power",
         "extras.cars.drop" => "Drop cars on people",
         "extras.pop.weapon" => "Pop heads weapon",
@@ -1321,6 +1323,8 @@ fn hint(entry: &Entry) -> &'static str {
     }
     match entry {
         Entry::Action("extras.pop.relearn") => "Forgets the head bone; shoot someone in the head, then press Pop heads",
+        Entry::Action("extras.dismember") => "Tries to break the people around you apart, by the method chosen below",
+        Entry::Choice("extras.dismember.how") => "Which way Dismember tries; try each, one may crash or do nothing",
         Entry::Choice("extras.bulletpower") => "Your guns hit people this many times harder (one shot counts as several)",
         Entry::Action("extras.gangwar") => "Your squad of 3 against 4 armed enemies (your saved model, or random people)",
         Entry::Choice("extras.boom.type") => "Which kind of blast every explosion here makes; try others for gore",
@@ -1829,6 +1833,8 @@ pub fn install_default() {
             .with(Entry::Choice("extras.boom.type"))
             .with(Entry::Choice("extras.boom.power"))
             .with(Entry::Action("extras.peds.kill"))
+            .with(Entry::Action("extras.dismember"))
+            .with(Entry::Choice("extras.dismember.how"))
             .with(Entry::Action("extras.pop.heads"))
             .with(Entry::Action("extras.pop.cycle"))
             .with(Entry::Action("extras.pop.relearn"))
