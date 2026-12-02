@@ -1,11 +1,30 @@
 # VIX-PC
 
+> [!IMPORTANT]
+> **Notice to rights holders and users**
+>
+> - **Independent project.** VIX-PC is unofficial. No game or console company made, approved or
+>   supports it. Any names used only say what it works with, and belong to their owners.
+> - **No game included.** This repository holds no copy of a game, and no game art, sound, video
+>   or story files. It has no links to any. Please don't post or ask for them here.
+> - **Own work and open source.** The code is free under the [GPL-3.0](LICENSE), with
+>   [credits](docs/credits.md). The small pieces needed to work with the game's file format and
+>   program are limited to those the [asset policy](docs/asset-policy.md) describes, plus short
+>   byte patterns used to check the game's version.
+> - **Not for piracy.** VIX-PC isn't made to remove copy protection. Use it only with a copy of
+>   the game you are legally allowed to use. You are responsible for following your local law.
+> - **Free.** This repository sells nothing and asks for no money.
+> - **Think something here infringes your rights?** Please
+>   [open an issue](https://github.com/vixworksinc/VIX-PC/issues) titled "Rights request" naming
+>   the file and the reason. It will be reviewed in good faith, and anything that shouldn't be
+>   here will be removed.
+
 **Play your own Xbox Series copy of the game (version 1.0.2.1) on a Windows PC.** VIX-PC is an
 emulator you build yourself from this source, a small launcher, and an in-game mod menu.
 
 - **Source only.** There are no prebuilt programs or DLLs in this repository. `Build VIX-PC.cmd`
   compiles everything on your own PC.
-- **No game files.** You need your own dump of the game. Nothing from the game is included or
+- **No game files.** You need your own copy of the game. No game files are included or
   downloaded.
 - **Work in progress.** It plays, but slowly, and with rendering problems (see
   [Where it stands](#where-it-stands)).
@@ -80,6 +99,53 @@ You can also run `Start VIX-PC.cmd` directly. Options go after it, for example
 | `safe` | the most conservative settings, for when something goes wrong |
 | `nobar` | no Resizable BAR use, if your PC lacks it or it misbehaves |
 | `nopad` | ignore controllers |
+
+### Let Claude build it for you
+
+If you use [Claude Code](https://claude.com/claude-code), paste this prompt into it. Claude
+checks your PC, builds VIX-PC and tells you when it's ready. You still need your own copy of the
+game (version 1.0.2.1). Click the copy button in the corner of the box:
+
+```text
+Build VIX-PC on this Windows PC from its source code: https://github.com/vixworksinc/VIX-PC
+
+Rules:
+- Use only that repository. Do not download prebuilt programs of it from anywhere else.
+- Do not search for or download the game. I use my own copy. If I don't have one, build
+  VIX-PC anyway and tell me what I need.
+- Do not turn off my antivirus, change Windows security settings, or move or delete my files.
+- Ask me before you install anything. If an installer needs a password or asks me to accept
+  terms, let me do that part.
+- Explain what you are doing in short, plain sentences.
+
+Steps:
+1. Check my PC: Windows version, graphics card and its memory, RAM, and free disk space.
+   Compare them with "Your graphics card" in the README and warn me about problems.
+   Make sure there are at least 20 GB free for the build and the game's shader cache.
+2. Read README.md, "Build VIX-PC.cmd", "Start VIX-PC.cmd", launcher\build.ps1 and
+   rust-toolchain.toml. Tell me in a few lines what they do, and stop if something looks unsafe.
+3. Check for git, Rust (rustup) and Visual Studio's C++ build tools ("Desktop development
+   with C++"). Tell me what is missing and install it only after I say yes.
+   Official sources: git-scm.com, rustup.rs, visualstudio.microsoft.com.
+4. Get the source: git clone https://github.com/vixworksinc/VIX-PC
+   Ask me which folder to use. If the folder already exists, do not overwrite it.
+5. Build, from inside the VIX-PC folder:
+   cargo build --locked --profile diag -p victory
+   powershell -NoProfile -ExecutionPolicy RemoteSigned -File launcher\build.ps1
+   The first build takes 5-15 minutes, so run it in the background.
+   ("Build VIX-PC.cmd" does the same two steps, but waits for a key press at the end.)
+6. If it fails, show me the first real error, explain it, and fix the cause on my PC.
+   Do not edit the source code without asking me.
+7. Check that target\diag\victory.exe and VIX-PC.exe both exist.
+8. Do not start the game yourself. Tell me how to: open VIX-PC.exe, pick my own
+   game_scarlett_master.exe the first time, choose options, and press PLAY. Remind me that
+   the first start takes a while and must not be interrupted.
+9. Tell me about the optional extras in the README (frame generation and DLSS): what each does
+   and the official download it needs. Download them only if I say yes.
+
+Finish with a short summary: what was built, where it is, what was installed, and anything
+that did not work.
+```
 
 ### Frame generation (optional)
 
