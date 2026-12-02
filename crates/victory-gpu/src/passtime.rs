@@ -151,14 +151,20 @@ fn sweeper() {
         std::thread::sleep(EVERY);
         let mut total: HashMap<u64, (u64, u64)> = HashMap::new();
         let mut all = 0u64;
+        // Why pairs were not counted, for the line below when none were.
+        let (mut keyed, mut first_zero, mut second_zero, mut backwards) = (0u32, 0u32, 0u32, 0u32);
         for pair in 0..PAIRS as usize {
             let key = ring.keys[pair].load(Ordering::Relaxed);
             if key == 0 {
                 continue;
             }
+            keyed += 1;
             // SAFETY: within the mapping; the card writes these words.
             let (a, b) = unsafe { (ring.data.add(pair * 2).read_volatile(), ring.data.add(pair * 2 + 1).read_volatile()) };
             if a == 0 || b == 0 || b < a {
+                first_zero += u32::from(a == 0);
+                second_zero += u32::from(b == 0);
+                backwards += u32::from(a != 0 && b != 0 && b < a);
                 continue;
             }
             let t = total.entry(key).or_default();
@@ -173,6 +179,14 @@ fn sweeper() {
             ring.keys[pair].store(0, Ordering::Relaxed);
         }
         if total.is_empty() {
+            tracing::info!(
+                stamped = ring.next.load(Ordering::Relaxed),
+                keyed,
+                first_zero,
+                second_zero,
+                backwards,
+                "pass times: no pair came back from the card in these 5 s"
+            );
             continue;
         }
         let ms = |ticks: u64| ticks as f64 * 1000.0 / ring.frequency as f64 / EVERY.as_secs_f64();

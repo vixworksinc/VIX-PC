@@ -18,6 +18,7 @@ rem   with limited RAM; the preset's 3 left 880 pipelines waiting and the pictur
 rem   first run), and the 4090 preset's 12/8/6 list, memory and landing threads.
 rem Options: Start VIX-PC.cmd safe   (its -Safe: without the newest, faster ways)
 rem          Start VIX-PC.cmd dlss   (NVIDIA DLSS quality instead of the game's own upscaler)
+rem          Start VIX-PC.cmd dlssfast (DLSS balanced: draws about 87% as wide and tall as dlss, faster in the city)
 rem          Start VIX-PC.cmd window (a window instead of full screen)
 rem          Start VIX-PC.cmd 720    (the game is told a 1280x720 screen: it draws about 480p inside and scales up;
 rem                                       fewer pixels for the card, a softer picture)
@@ -191,6 +192,7 @@ set "WINTAILS=0"
 for %%a in (%*) do (
   if /i "%%a"=="safe" set "O_SAFE= -Safe"
   if /i "%%a"=="dlss" set "O_DLSS= -Dlss quality"
+  if /i "%%a"=="dlssfast" set "O_DLSS= -Dlss balanced"
   if /i "%%a"=="window" set "O_WIN= -Windowed"
   if /i "%%a"=="720" set "OUTRES=1280x720"
   if /i "%%a"=="4k" set "OUTRES=3840x2160"

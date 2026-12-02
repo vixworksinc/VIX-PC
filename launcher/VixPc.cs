@@ -46,6 +46,7 @@ namespace VixPc
         public bool Res720 = false;
         public bool Res4K = false;
         public bool Dlss = false;
+        public bool DlssFast = false;
         static string FilePath
         {
             get
@@ -68,6 +69,7 @@ namespace VixPc
                     if (kv[0] == "framegen") s.FrameGen = kv[1] != "0";
                     if (kv[0] == "res720") s.Res720 = kv[1] == "1";
                     if (kv[0] == "dlss") s.Dlss = kv[1] == "1";
+                    if (kv[0] == "dlssfast") s.DlssFast = kv[1] == "1";
                     if (kv[0] == "res4k") s.Res4K = kv[1] == "1";
                 }
             }
@@ -76,7 +78,7 @@ namespace VixPc
         }
         public void Save()
         {
-            try { File.WriteAllLines(FilePath, new[] { "mode=perf", "framegen=" + (FrameGen ? "1" : "0"), "res720=" + (Res720 ? "1" : "0"), "res4k=" + (Res4K ? "1" : "0"), "dlss=" + (Dlss ? "1" : "0") }); }
+            try { File.WriteAllLines(FilePath, new[] { "mode=perf", "framegen=" + (FrameGen ? "1" : "0"), "res720=" + (Res720 ? "1" : "0"), "res4k=" + (Res4K ? "1" : "0"), "dlss=" + (Dlss ? "1" : "0"), "dlssfast=" + (DlssFast ? "1" : "0") }); }
             catch { }
         }
     }
@@ -212,6 +214,7 @@ namespace VixPc
         readonly LibraryItem perf = new LibraryItem("Performance", "Best frame rate");
         readonly Toggle frameGen = new Toggle("Frame generation", "Doubles the frames shown (AMD FSR 3)");
         readonly Toggle dlss = new Toggle("DLSS", "NVIDIA RTX upscaling: faster on roads (needs dlss\nvngx_dlss.dll)");
+        readonly Toggle dlssFast = new Toggle("Faster city", "DLSS draws a bit smaller and rebuilds it: smoother city");
         readonly Toggle res720 = new Toggle("720p", "Lower resolution: softer picture, a little faster");
         readonly Toggle res4k = new Toggle("4K", "Sharper picture, slower");
         readonly PlayButton play = new PlayButton { Text = "PLAY" };
@@ -273,7 +276,11 @@ namespace VixPc
             res4k.Changed += (s, e) => { settings.Res4K = res4k.On; if (res4k.On && res720.On) { res720.On = false; settings.Res720 = false; res720.Invalidate(); } settings.Save(); hero.Invalidate(); };
             dlss.On = settings.Dlss;
             dlss.Changed += (s, e) => { settings.Dlss = dlss.On; settings.Save(); hero.Invalidate(); };
+            dlssFast.On = settings.DlssFast;
+            dlssFast.Changed += (s, e) => { settings.DlssFast = dlssFast.On; if (dlssFast.On && !dlss.On) { dlss.On = true; settings.Dlss = true; dlss.Invalidate(); } settings.Save(); hero.Invalidate(); };
+            dlss.Changed += (s, e) => { if (!dlss.On && dlssFast.On) { dlssFast.On = false; settings.DlssFast = false; settings.Save(); dlssFast.Invalidate(); } };
             hero.Controls.Add(dlss);
+            hero.Controls.Add(dlssFast);
             hero.Controls.Add(res720);
             hero.Controls.Add(res4k);
             play.Click += (s, e) => Start();
@@ -378,6 +385,7 @@ namespace VixPc
             res720.SetBounds(left + play.Width + 24, bottom - 56 - 64, Math.Min(420, hero.Width - left - play.Width - 72), 56);
             res4k.SetBounds(left + play.Width + 24, bottom - 56 - 128, Math.Min(420, hero.Width - left - play.Width - 72), 56);
             dlss.SetBounds(left + play.Width + 24, bottom - 56 - 192, Math.Min(420, hero.Width - left - play.Width - 72), 56);
+            dlssFast.SetBounds(left + play.Width + 24, bottom - 56 - 256, Math.Min(420, hero.Width - left - play.Width - 72), 56);
         }
 
         void PaintHero(object sender, PaintEventArgs e)
@@ -469,7 +477,7 @@ namespace VixPc
             if (!EnsureGamePath(dir)) return;
             var args = "";
             if (!settings.FrameGen) args += " noframegen";
-            if (settings.Dlss) args += " dlss";
+            if (settings.Dlss) args += settings.DlssFast ? " dlssfast" : " dlss";
             if (settings.Res720) args += " 720";
             else if (settings.Res4K) args += " 4k";
             settings.Save();
