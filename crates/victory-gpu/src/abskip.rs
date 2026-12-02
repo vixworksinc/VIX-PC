@@ -53,6 +53,28 @@ fn poll() {
     }
 }
 
+/// Logs the first draws of the A/B programs while they run: what each draw
+/// asks of the card.
+pub(crate) fn note(
+    name: &str,
+    kind: &str,
+    count: u32,
+    instances: u32,
+    topology: u32,
+    viewport: Option<&windows::Win32::Graphics::Direct3D12::D3D12_VIEWPORT>,
+) {
+    static LOGGED: AtomicU64 = AtomicU64::new(0);
+    let hashes = hashes();
+    if hashes.is_empty() || !hashes.iter().any(|h| name.contains(h.as_str())) {
+        return;
+    }
+    if LOGGED.fetch_add(1, Ordering::Relaxed) >= 60 {
+        return;
+    }
+    let (w, h) = viewport.map_or((0.0, 0.0), |v| (v.Width, v.Height));
+    tracing::info!(pipeline = name, kind, count, instances, topology, viewport_w = w, viewport_h = h, "A/B: a draw of a program tested");
+}
+
 /// Whether a pipeline with these shaders is left out now.
 pub(crate) fn left_out(shaders: &[std::sync::Arc<crate::pipeline::Shader>]) -> bool {
     let hashes = hashes();

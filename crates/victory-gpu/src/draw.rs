@@ -4437,7 +4437,10 @@ impl State {
             #[cfg(feature = "diagnostics")]
             list.note_op(|| self.op_text(format!("draw {count}x{instances}"), false));
             let timed = crate::pipeline::host_pipeline(self.pipeline as This)
-                .and_then(|p| crate::passtime::begin(&list.list, p.pso.as_raw() as usize, &p.name));
+                .and_then(|p| {
+                    crate::abskip::note(&p.name, "draw", count, instances, self.topology, self.viewports.first());
+                    crate::passtime::begin(&list.list, p.pso.as_raw() as usize, &p.name)
+                });
             // SAFETY: an open list with everything set.
             unsafe {
                 list.list
@@ -4550,7 +4553,10 @@ impl State {
             #[cfg(feature = "diagnostics")]
             list.note_op(|| self.op_text(format!("indexed {indices}x{instances}"), false));
             let timed = crate::pipeline::host_pipeline(self.pipeline as This)
-                .and_then(|p| crate::passtime::begin(&list.list, p.pso.as_raw() as usize, &p.name));
+                .and_then(|p| {
+                    crate::abskip::note(&p.name, "indexed", indices, instances, self.topology, self.viewports.first());
+                    crate::passtime::begin(&list.list, p.pso.as_raw() as usize, &p.name)
+                });
             // SAFETY: an open list with everything set.
             unsafe {
                 list.list
