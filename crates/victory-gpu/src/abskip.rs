@@ -266,3 +266,11 @@ pub(crate) fn left_out(shaders: &[std::sync::Arc<crate::pipeline::Shader>]) -> b
     poll();
     SKIPPING.load(Ordering::Relaxed) && shaders.iter().any(|s| hashes.contains(&s.hash))
 }
+
+/// Whether to log what this draw of an A/B program reads (its first 6).
+#[cfg(feature = "diagnostics")]
+pub(crate) fn first_reads(name: &str) -> bool {
+    static LOGGED: AtomicU64 = AtomicU64::new(0);
+    let hashes = hashes();
+    !hashes.is_empty() && hashes.iter().any(|h| name.contains(h.as_str())) && LOGGED.fetch_add(1, Ordering::Relaxed) < 6
+}

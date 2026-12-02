@@ -236,6 +236,7 @@ for %%a in (%*) do (
   if /i "%%a"=="aba" set "O_AB= VICTORY_AB_SKIP='a09dcf112c9345a7';"
   if /i "%%a"=="abb" set "O_AB= VICTORY_AB_SKIP='b611cae927f41d36';"
   if /i "%%a"=="ab" set "O_AB= VICTORY_AB_SKIP='a09dcf112c9345a7,b611cae927f41d36';"
+  if /i "%%a"=="diagbuild" set "O_BUILD= -Build timeline"
   if /i "%%a"=="noprio" set "PRIO=0"
   if /i "%%a"=="noguardport" set "GPORT=0"
   if /i "%%a"=="placed" set "PLACED=1"

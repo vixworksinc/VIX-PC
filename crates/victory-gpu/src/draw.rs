@@ -4900,6 +4900,10 @@ impl State {
         if kind == MESH {
             self.mesh_scissor(list, true);
         }
+        #[cfg(feature = "diagnostics")]
+        if crate::abskip::first_reads(&p.name) {
+            tracing::info!(pipeline = %p.name, reads = ?self.reads(kind == DISPATCH), "A/B: what a draw of a program tested reads");
+        }
         let counted = crate::abskip::stats_begin(&list.list, &p.name, "indirect", max);
         let timed = crate::passtime::begin(&list.list, p.pso.as_raw() as usize, &p.name);
         // SAFETY: an open list with everything set; the scratch buffer and
