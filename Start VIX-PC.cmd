@@ -230,6 +230,8 @@ for %%a in (%*) do (
   if /i "%%a"=="nowide" set "WIDE=0" & set "SPIN=0"
   if /i "%%a"=="titlefast" set "TFAST=1"
   if /i "%%a"=="nowc" set "WCNB=0"
+  if /i "%%a"=="skipa" set "SKA=1"
+  if /i "%%a"=="skipb" set "SKB=1"
   if /i "%%a"=="noprio" set "PRIO=0"
   if /i "%%a"=="noguardport" set "GPORT=0"
   if /i "%%a"=="placed" set "PLACED=1"
@@ -245,6 +247,9 @@ for %%a in (%*) do (
   if /i "%%a"=="sampleall" set "O_SAMPLE= VICTORY_SAMPLE='%~dp0logs\sample.txt'; VICTORY_SAMPLE_ALL='1'; VICTORY_SAMPLE_AFTER_S='120';"
   if /i "%%a"=="nolane" set "LANE=0"
 )
+rem Tests: skipa / skipb leave out the two programs that took most of the card in the city (pass times, 2026-12-01).
+if defined SKA set "O_SKIP=%O_SKIP:'; VICTORY_EARLY=,a09dcf112c9345a7'; VICTORY_EARLY%"
+if defined SKB set "O_SKIP=%O_SKIP:'; VICTORY_EARLY=,b611cae927f41d36'; VICTORY_EARLY%"
 rem Frame generation's DLLs: ffx\fg in this folder (they come with it).
 set "FGDIR="
 if exist "%~dp0ffx\fg\amd_fidelityfx_loader_dx12.dll" set "FGDIR=%~dp0ffx\fg"
