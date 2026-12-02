@@ -14,22 +14,22 @@ emulator you build yourself from this source, a small launcher, and an in-game m
 
 ### Frame rate
 
-Measured on the test PC (RTX 4070 12 GB, i9-13900KF, 16 GB RAM) at 1920x1080, on 2 December
-2026: 4,577 one-second samples from five play sessions (some with the mod menu in use), with DLSS and
-frame generation on.
+**Usually 30-45 fps on screen with frame generation, and about 60 at its best.** Test PC:
+RTX 4070 12 GB, i9-13900KF, 16 GB RAM, 1920x1080, DLSS on.
 
-| | Rendered by the game | Shown with frame generation |
+| | On screen (frame generation on) | Rendered by the game |
 |---|---|---|
-| Slowest 5% of the time | 8 fps or less | 16 fps or less |
-| Slower quarter | 15 fps or less | 30 fps or less |
-| **Typical (median)** | **19 fps** | **39 fps** |
-| Faster quarter | 23 fps or more | 45 fps or more |
-| Fastest 5% of the time | 30 fps or more | 59 fps or more |
+| **Typical (median)** | **39 fps** | **19 fps** |
+| Usual range (middle half of the time) | 30-45 fps | 15-23 fps |
+| Best 5% of the time | 59 fps or more | 30 fps or more |
+| Worst 5% of the time | 16 fps or less | 8 fps or less |
 
-- **Frame generation shows about 2x as many frames** (measured: 1.99x). It makes the picture
-  smoother. The game still runs and reacts at the "rendered" speed.
-- **Dips:** the game rendered below 10 fps about 9% of the time, and below 5 fps under 1% of
-  the time. With fewer than 5 rendered fps, frame generation can't hide the stutter.
+- **Frame generation shows twice as many frames** (measured: 1.99x). It makes the picture
+  smoother; the game still reacts at the rendered speed.
+- **How it was measured:** 4,577 one-second samples from five play sessions on 2 December
+  2026. They include first-time loading and mod-menu testing (explosions, tornadoes, riots).
+  In the slowest session, the typical speed on screen was 27 fps; in the fastest, 41.
+- Below 10 rendered fps about 9% of the time, below 5 under 1%. The causes we know are below.
 
 ### Hitches and slowdowns
 
