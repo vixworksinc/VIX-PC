@@ -128,6 +128,10 @@ enum Request {
     DropWeapon,
     HideWeapons(bool),
     KeepWeapons(bool),
+    TryNext,
+    KeepThis,
+    GiveSet,
+    ClearSet,
 }
 
 /// Last state of the two switches, so a change is what sends the call.
@@ -162,6 +166,10 @@ pub fn install(menu: &mut menu::Menu) {
             .with(Entry::Readout("weapons.status"))
             .with(Entry::Choice("weapons.collection"))
             .with(Entry::Action("weapons.give.collection"))
+            .with(Entry::Action("weapons.give.set"))
+            .with(Entry::Action("weapons.try.next"))
+            .with(Entry::Action("weapons.keep.this"))
+            .with(Entry::Action("weapons.clear.set"))
             .with(Entry::Action("weapons.give.full"))
             .with(Entry::Toggle("weapons.infinite.clip"))
             .with(Entry::Action("weapons.refill"))
@@ -221,6 +229,14 @@ pub fn tick() {
             req = Some(Request::RemoveAmmo);
         } else if menu.take_action("weapons.drop") {
             req = Some(Request::DropWeapon);
+        } else if menu.take_action("weapons.try.next") {
+            req = Some(Request::TryNext);
+        } else if menu.take_action("weapons.keep.this") {
+            req = Some(Request::KeepThis);
+        } else if menu.take_action("weapons.give.set") {
+            req = Some(Request::GiveSet);
+        } else if menu.take_action("weapons.clear.set") {
+            req = Some(Request::ClearSet);
         }
         let hide = menu.toggle("weapons.hide");
         if hide != LAST_HIDE.swap(hide, Ordering::AcqRel) {
@@ -370,6 +386,7 @@ pub fn script_thread_tick(image: usize, thread: usize) {
     hold_infinite_clip(image);
     step_collection_scan(image, thread);
     step_item_check(image);
+    step_my_set(image, thread);
 
     if !PENDING_FLAG.swap(false, Ordering::AcqRel) {
         return;
@@ -393,6 +410,13 @@ pub fn script_thread_tick(image: usize, thread: usize) {
         Request::DropWeapon => drop_weapon(image),
         Request::HideWeapons(on) => hide_weapons(image, on),
         Request::KeepWeapons(on) => keep_weapons(image, on),
+        Request::TryNext => try_next_gun(image, thread),
+        Request::KeepThis => keep_this_gun(),
+        Request::GiveSet => give_my_set(image, thread),
+        Request::ClearSet => {
+            let _ = std::fs::remove_file(my_set_path());
+            "your set is empty now".to_owned()
+        }
     };
     menu::set_readout("weapons.status", msg.clone());
     notify(msg);
@@ -875,4 +899,139 @@ fn hold_infinite_clip(image: usize) {
     let mut args = [guid[0], guid[1], u64::from(want)];
     invoke_slots(image, SET_INFINITE_CLIP_RVA, &mut args, 0);
     *last = Some((want, now));
+}
+
+// ---------------------------------------------------------------------------
+// My set: guns tried one at a time, the ones kept given on their own
+// ---------------------------------------------------------------------------
+
+/// The gun being tried (an index into `KNOWN_WEAPONS`, +1; 0: none yet).
+static TRYING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// A gun to put in the player's hands once it has arrived.
+static EQUIP_AT: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
+/// The kept guns to hand over once the clearing loadout has settled.
+static SET_AT: Mutex<Option<(Instant, Vec<u32>)>> = Mutex::new(None);
+/// After the set arrived: its ammunition, and the first gun in hand.
+static SET_AMMO_AT: Mutex<Option<(Instant, Vec<u32>)>> = Mutex::new(None);
+
+fn my_set_path() -> std::path::PathBuf {
+    menu::root_dir().join("my-guns.txt")
+}
+
+fn my_set() -> Vec<u32> {
+    std::fs::read_to_string(my_set_path())
+        .unwrap_or_default()
+        .split_whitespace()
+        .filter_map(|s| u32::from_str_radix(s.trim_start_matches("0x"), 16).ok())
+        .collect()
+}
+
+fn equip(image: usize, guid: [u64; 2], weapon: u32) {
+    let mut args = [guid[0], guid[1], u64::from(weapon), 1, 0, 0, 0, 4];
+    invoke_slots(image, SET_CURRENT_WEAPON_RVA, &mut args, 0);
+}
+
+/// Each gun's ammunition type filled to 9999.
+fn fill_ammo(image: usize, guid: [u64; 2], weapons: &[u32]) -> usize {
+    if !crate::natives::is_bound("GET_PED_AMMO_TYPE_FROM_WEAPON") || !crate::natives::is_bound("SET_PED_AMMO_BY_TYPE") {
+        return 0;
+    }
+    let mut types: Vec<u64> = Vec::new();
+    for &weapon in weapons {
+        let kind = crate::natives::call(image, "GET_PED_AMMO_TYPE_FROM_WEAPON", &mut [guid[0], guid[1], u64::from(weapon)], 1)
+            .map(|r| r[0] & 0xFFFF_FFFF)
+            .unwrap_or(0);
+        if kind != 0 && !types.contains(&kind) {
+            types.push(kind);
+            crate::natives::call(image, "SET_PED_AMMO_BY_TYPE", &mut [guid[0], guid[1], kind, 9999, 0], 0);
+        }
+    }
+    types.len()
+}
+
+/// Hands over the next known gun (the game's item path) and puts it in the player's hands
+/// two seconds later, when it has arrived.
+fn try_next_gun(image: usize, thread: usize) -> String {
+    let Some(guid) = player_guid(image) else {
+        return "no player ped yet".to_owned();
+    };
+    let at = TRYING.load(Ordering::Relaxed) % KNOWN_WEAPONS.len();
+    TRYING.store(at + 1, Ordering::Relaxed);
+    let weapon = KNOWN_WEAPONS[at];
+    if let Err(err) = crate::scriptvm::give_item_to_ped(image, thread, guid, weapon, 1) {
+        return format!("gun {} of {}: not given ({err})", at + 1, KNOWN_WEAPONS.len());
+    }
+    *EQUIP_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now() + Duration::from_secs(2), weapon));
+    let kept = if my_set().contains(&weapon) { " (in your set)" } else { "" };
+    format!("gun {} of {} (0x{weapon:08X}){kept}: in your hands in a moment", at + 1, KNOWN_WEAPONS.len())
+}
+
+fn keep_this_gun() -> String {
+    let at = TRYING.load(Ordering::Relaxed);
+    if at == 0 {
+        return "try a gun first (Try next gun)".to_owned();
+    }
+    let weapon = KNOWN_WEAPONS[(at - 1) % KNOWN_WEAPONS.len()];
+    let mut set = my_set();
+    if !set.contains(&weapon) {
+        set.push(weapon);
+    }
+    let text = set.iter().map(|w| format!("{w:08X}")).collect::<Vec<_>>().join(" ");
+    let _ = std::fs::write(my_set_path(), text);
+    format!("kept gun {at}: {} guns in your set", set.len())
+}
+
+/// Clears the player's guns (the near-empty "Fists or knife" loadout replaces them), then,
+/// once that has settled, hands over only the kept guns, then their ammunition.
+fn give_my_set(image: usize, thread: usize) -> String {
+    let set = my_set();
+    if set.is_empty() {
+        return "your set is empty: Try next gun, then Keep this gun".to_owned();
+    }
+    let clear = COLLECTIONS.iter().find(|c| c.label == "Fists or knife").map_or(0x9D55_58E1, |c| c.hash);
+    if !give_collection_now(image, thread, clear, "Fists or knife") {
+        return "no player ped yet".to_owned();
+    }
+    *SET_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now() + SCAN_STEP, set.clone()));
+    format!("clearing your guns, then giving your {} ...", set.len())
+}
+
+fn step_my_set(image: usize, thread: usize) {
+    let now = Instant::now();
+    let due = |slot: &Mutex<Option<(Instant, Vec<u32>)>>| {
+        let mut s = slot.lock().unwrap_or_else(|e| e.into_inner());
+        if s.as_ref().is_some_and(|(at, _)| now >= *at) { s.take().map(|(_, v)| v) } else { None }
+    };
+    if let Some((at, weapon)) = *EQUIP_AT.lock().unwrap_or_else(|e| e.into_inner())
+        && now >= at
+    {
+        *EQUIP_AT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        if let Some(guid) = player_guid(image) {
+            fill_ammo(image, guid, &[weapon]);
+            equip(image, guid, weapon);
+        }
+    }
+    if let Some(set) = due(&SET_AT) {
+        let Some(guid) = player_guid(image) else { return };
+        let mut given = 0;
+        for &weapon in &set {
+            if crate::scriptvm::give_item_to_ped(image, thread, guid, weapon, 1).is_ok() {
+                given += 1;
+            }
+        }
+        crate::scan::log(&format!("weapons: my set, {given} of {} guns given", set.len()));
+        *SET_AMMO_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some((now + Duration::from_secs(3), set));
+    }
+    if let Some(set) = due(&SET_AMMO_AT) {
+        let Some(guid) = player_guid(image) else { return };
+        let types = fill_ammo(image, guid, &set);
+        if let Some(&first) = set.first() {
+            equip(image, guid, first);
+        }
+        let owned = present_weapon_hashes(image).len();
+        let msg = format!("your set is in: {owned} guns carried, ammo for {types} kinds");
+        crate::scan::log(&format!("weapons: {msg}"));
+        menu::set_readout("weapons.status", msg.clone());
+        notify(msg);
+    }
 }
