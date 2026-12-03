@@ -50,6 +50,17 @@ RTX 4070 12 GB, i9-13900KF, 16 GB RAM, 1920x1080, DLSS on.
   In the slowest session, the typical speed on screen was 27 fps; in the fastest, 41.
 - Below 10 rendered fps about 9% of the time, below 5 under 1%. The causes we know are below.
 
+### Time played
+
+On the test PC (16 GB RAM, 12 GB graphics memory), 30 November to 2 December 2026:
+
+| | |
+|---|---|
+| Time in the game world | **about 7 hours**, from the logs of 56 starts (many were short tests) |
+| Longest session | **48 minutes** in the world |
+| Longest session with no crash during play | **45 minutes**, then closed by the player (it did freeze for 10 seconds or more at least once) |
+| Story progress | roughly **4-5 hours** into the story, plus free roam (the player's estimate) |
+
 ### Hitches and slowdowns
 
 | What you see | What we know |
@@ -63,7 +74,7 @@ RTX 4070 12 GB, i9-13900KF, 16 GB RAM, 1920x1080, DLSS on.
 
 | Problem | What we know |
 |---|---|
-| Crashes during play | Seen, in many different places, so probably more than one bug. Causes not confirmed |
+| Crashes during play | Every one in these logs (26) came in a session where the **mod menu** was used, so it is the main suspect. It isn't proven: nearly every session used it, and there is no long session without it yet |
 | "Not enough memory" crashes | **Cause confirmed:** memory ran out. None logged since 30 November 2026 |
 | A crash inside NVIDIA's DLSS file | In the logs checked, it happened as the game closed or after the picture had already stopped. Not fixed |
 | No ray tracing | **Off on purpose.** The game uses its own ray tracing code, written for the console's AMD chip. The emulator runs it without the card's ray tracing hardware. An earlier version ran it at 10-14 fps and used more memory |
