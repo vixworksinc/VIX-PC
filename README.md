@@ -29,6 +29,50 @@ emulator you build yourself from this source, a small launcher, and an in-game m
 - **Work in progress.** It plays, but slowly, and with rendering problems (see
   [Where it stands](#where-it-stands)).
 
+## Is it safe? (antivirus warnings)
+
+**You don't need any suspicious files to use VIX-PC, and you should never turn off your
+antivirus for it.** You build the programs yourself from source code anyone can read.
+
+Checked on 2 December 2026:
+
+| Check | Result |
+|---|---|
+| Microsoft Defender scan of the built programs, source code, scripts and optional DLLs | no threats found |
+| The 91 outside Rust libraries, checked against a public list of known security holes (OSV) | none listed |
+| Search of the code for password stealing, hidden downloads, starting with Windows, admin rights, or turning off antivirus | none found |
+
+This is a check, not a guarantee.
+
+**Why an antivirus might still warn you.** Emulators do some things malware also does:
+
+| What VIX-PC does | Why |
+|---|---|
+| Loads the game into its own memory, and changes that memory | to run the game and the mod menu. It doesn't change other programs |
+| Reads the keyboard and mouse | for game controls and shortcuts. Its game controls only listen while the game's window is in front |
+| Starts other programs | itself (to restart or prepare shaders), its own scripts, and File Explorer (to open a folder) |
+| Has no digital signature | you built it yourself, so Windows doesn't know who made it |
+
+**Internet:** VIX-PC doesn't need it to play. The game tries to send crash reports, and VIX-PC
+blocks the game's own internet connections. Your graphics driver and the optional DLLs are made by other
+companies and aren't controlled by this. Building downloads the Rust libraries listed in `Cargo.lock`.
+
+**Optional DLLs** (frame generation and DLSS): not included and not required. Get them only from
+the official pages linked below. Before using one, right-click it → **Properties** → **Digital
+Signatures**, and check that the signer is AMD or NVIDIA.
+
+**Your privacy:** log files stay on your PC, but can contain your PC's name and folder names.
+Check them before sharing.
+
+| File | What it is |
+|---|---|
+| `target\diag\victory.exe` | the emulator, built on your PC from `crates\` |
+| `VIX-PC.exe` | the launcher, built on your PC from `launcher\VixPc.cs` |
+| `*.cmd`, `*.ps1`, `*.sh` | text scripts you can open and read |
+
+If your antivirus flags something, don't ignore it. Keep the file blocked and
+[open an issue](https://github.com/vixworksinc/VIX-PC/issues) with the file's name and the warning.
+
 ## Where it stands
 
 ### Frame rate
@@ -250,25 +294,6 @@ Only the RTX 4070 is measured; the other tiers are starting points. If your PC s
 
 **Linux (Proton or Wine) is experimental** and much slower: the emulator tracks which memory the
 game writes, which Windows does cheaply and Wine doesn't.
-
-## Antivirus warnings
-
-**This project contains no malware, and you can check that yourself:** everything is source
-code you build on your own PC, and there are no prebuilt programs or DLLs in it. Antivirus
-tools can still warn about emulators, because an emulator has to do things malware also does:
-
-- it loads another program (the game) into its own memory and patches how it calls Windows;
-- it changes memory protections and catches the faults, to see what the game wrote;
-- the mod menu reads the keyboard for its hotkeys, and hooks the game's script engine.
-
-| File | What it is |
-|---|---|
-| `target\diag\victory.exe` | the emulator, built by `Build VIX-PC.cmd` from `crates\` (Rust) |
-| `VIX-PC.exe` | the launcher, built by the same script from `launcher\VixPc.cs` (C#). It reads which graphics card you have and runs `Start VIX-PC.cmd`, nothing else |
-| `*.cmd`, `scripts\*.ps1`, `tools\*.ps1` | plain-text scripts you can read. PowerShell runs with `-ExecutionPolicy RemoteSigned`, Windows' standard setting |
-
-Nothing here connects to the internet, runs at startup or installs anything. If your antivirus
-flags a file, please open an issue with the file's name and the detection's name.
 
 ## Problems and logs
 
