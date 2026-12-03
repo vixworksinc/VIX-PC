@@ -126,6 +126,19 @@ On the test PC (16 GB RAM, 12 GB graphics memory), 30 November to 2 December 202
 | Picture errors | Colour banding, flat-colour surfaces, blocky clouds and reflections in some scenes |
 | Flying on foot (mod menu) | Sometimes 25-35 m/s, sometimes only 1-5 m/s. Not fixed; flying in a vehicle is steadier |
 
+### Visual problems and how we might fix them
+
+How often each one happens is the player's estimate. **None of these fixes has been tested yet.**
+
+| Problem | Likely cause | How we could fix it |
+|---|---|---|
+| **Beach sand turns black** where you walk | Not known. Maybe the footprint effect, or the material under it, isn't drawn correctly | Record one frame before and one after a step, find the draw that turns black, and check its textures and shader |
+| **Some cars are fully green** (about 1 in 100-150) | Not known. Maybe the car's paint colour or texture is missing or read wrongly | Record a frame with a green car and a normal one, and compare their paint colours and textures |
+| **Slow loading, and the first 2-3 runs play badly** (seconds to minutes) | The emulator is still preparing and saving shaders, which are small programs that draw the picture | Prepare more of them before the game starts, and show progress. **For now:** let loading finish, and don't delete the cache folder |
+| **"Confetti" faces** (about 1 in 100 people) | Not known. Maybe the face texture is put together before all its parts have loaded | Log which parts are missing when it happens, then wait for them or build that face again. The game already waits up to 20 seconds, so a longer wait alone may not help |
+| **Blue shine** on polished wood floors, eyes and sunglasses (daytime only) | With ray tracing off, some reflections show the blue sky. Our replacement light covers solid surfaces only, so see-through ones like glasses still show the sky. Why some floors still do isn't known | Extend the replacement light to eyes and glasses, limit how bright the sky reflection can get, and record a frame of an affected floor |
+| **Some people look slightly low-poly**, less detailed than the final console version, and very similar to the Leeked gameplay released this year | Not known. Maybe the lighter console setting (Series S), or detailed models loading late | Compare the same person on the Series S and Series X settings, and log which model detail the game asks for. More detail would need more memory |
+
 **The first start translates the game's shaders.** It takes a while, happens once, and is
 kept in your cache folder. Let it finish, and don't start the game twice at once.
 
