@@ -2110,7 +2110,11 @@ pub fn install_default() {
 
 /// Switches that act on the player at once and are not carried over from the last run:
 /// a saved Fly switched no-clip on while the world was still loading.
-const START_OFF: [&str; 20] = [
+const START_OFF: [&str; 24] = [
+    "more.freeze",
+    "more.nogravity",
+    "more.autowalk",
+    "more.traffic.hold",
     "more.flee",
     "more.handbrake",
     "fun.trail",
