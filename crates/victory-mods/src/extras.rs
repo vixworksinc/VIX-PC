@@ -244,6 +244,7 @@ fn shvi_selftest() {
 pub fn tick() {
     crate::shvi_cmd::tick();
     crate::emotes::tick();
+    crate::more::tick();
     shvi_selftest();
     if let Some(request) = autotest() {
         queue(request);

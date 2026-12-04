@@ -56,3 +56,24 @@ This copy came over from the Broadside port, so comments that
 say "Broadside" describe that port. Here the panel opens on F8 (or LB+RB) and draws into
 the frame-generation UI layer when there is one; its folder is
 `%LOCALAPPDATA%\VIctory\vice-tay-mods\mod-menu`.
+
+## scripthook-vi
+
+`src/more.rs` and 22 rows of `src/native_ids.rs` (marked `(scripthook-vi)`)
+come from **scripthook-vi**:
+
+- Upstream: <https://github.com/modpapi/scripthook-vi>
+- Commit read: `78032d4` (2026-12-02)
+- License: GNU General Public License v3.0 or later, as this repository.
+
+Taken: the native names, addresses and handler ids from
+`nativedb/db/1794606036/native_table_full.json`, and the arguments its sample
+trainer (`samples/trainer/trainer.hpp`) passes for these features: no ragdoll,
+cannot be damaged, police ignore, everyone ignores, never fall off, clean,
+put out fire; fix, wash, engine on/off, handbrake, open doors, door locks,
+headlights; saved spots, step up/down; time of day, freeze clock, follow the
+PC's clock; no random police, trains or boats, everyone flees, put out fires,
+next radio station, clear screen effects, stop camera shake. Only natives it
+names with good confidence (behaviour-checked, corroborated or inferred-high).
+Rewritten in Rust for this menu; the rows sit on the Player, Vehicles, World
+and Weather pages.

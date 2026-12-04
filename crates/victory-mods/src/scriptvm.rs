@@ -473,6 +473,7 @@ fn maybe_tick(thread: usize) {
             crate::pedpool::poll_deletions(image);
             crate::pedpool::cpp_selftest(image);
             crate::extras::script_thread_tick(image);
+            crate::more::script_thread_tick(image);
             crate::scriptlog::script_thread_tick(image, now);
         }
         CURRENT_TICK_THREAD.with(|t| t.set(0));

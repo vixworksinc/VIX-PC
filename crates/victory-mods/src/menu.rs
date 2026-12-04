@@ -1104,6 +1104,9 @@ fn label(entry: &Entry) -> String {
     if name.starts_with("vehicle.summon.") {
         return "Summon selected".to_owned();
     }
+    if let Some(known) = crate::more::label(name) {
+        return known.to_owned();
+    }
     let known = match name {
         // The game features' rows (upstream's names).
         "vehicle.spawn" => "Spawn selected",
@@ -1371,6 +1374,9 @@ fn label(entry: &Entry) -> String {
 /// One line about what the entry under the cursor does.
 fn hint(entry: &Entry) -> &'static str {
     if let Some(line) = feature_hint(entry) {
+        return line;
+    }
+    if let Some(line) = crate::more::hint(entry) {
         return line;
     }
     match entry {
@@ -2088,6 +2094,7 @@ pub fn install_default() {
         menu.set_toggle("menu.particles", false);
         menu.set_toggle("menu.styled", true);
     }
+    crate::more::install(&mut menu);
     for name in START_OFF {
         menu.set_toggle(name, false);
     }
@@ -2103,7 +2110,9 @@ pub fn install_default() {
 
 /// Switches that act on the player at once and are not carried over from the last run:
 /// a saved Fly switched no-clip on while the world was still loading.
-const START_OFF: [&str; 18] = [
+const START_OFF: [&str; 20] = [
+    "more.flee",
+    "more.handbrake",
     "fun.trail",
     "fun.tornado",
     "fun.nogravity",
