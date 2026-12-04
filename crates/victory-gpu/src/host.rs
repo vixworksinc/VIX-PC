@@ -13321,6 +13321,9 @@ fn set_title_icon(hwnd: HWND) {
         let Some(png) = own.clone().or_else(logo) else {
             continue;
         };
+        if which == ICON_BIG {
+            set_pin_icon(hwnd, &png);
+        }
         // SAFETY: PNG bytes of that length; a PNG is a valid icon image since Vista.
         let icon = unsafe { CreateIconFromResourceEx(&png, true, 0x0003_0000, 0, 0, LR_DEFAULTCOLOR) };
         if let Ok(icon) = icon {
@@ -13328,6 +13331,110 @@ fn set_title_icon(hwnd: HWND) {
             unsafe { SendMessageW(hwnd, WM_SETICON, Some(WPARAM(which as usize)), Some(LPARAM(icon.0 as isize))) };
         }
     }
+}
+
+/// A one-image .ico around a PNG (Windows reads PNG icons since Vista).
+fn png_to_ico(png: &[u8]) -> Option<Vec<u8>> {
+    if png.len() < 24 || &png[1..4] != b"PNG" {
+        return None;
+    }
+    let side = |at: usize| {
+        let v = u32::from_be_bytes([png[at], png[at + 1], png[at + 2], png[at + 3]]);
+        if v >= 256 { 0 } else { v as u8 }
+    };
+    let mut ico = vec![0, 0, 1, 0, 1, 0, side(16), side(20), 0, 0, 1, 0, 32, 0];
+    ico.extend_from_slice(&(png.len() as u32).to_le_bytes());
+    ico.extend_from_slice(&22u32.to_le_bytes());
+    ico.extend_from_slice(png);
+    Some(ico)
+}
+
+/// Makes a pinned taskbar button keep the game's logo and start the game through the
+/// launcher: without this Windows pins the bare victory.exe, which has no icon and
+/// cannot start a game by itself. The logo is written as an .ico in the user's
+/// VIctory folder; the window gets the shell's relaunch properties.
+#[cfg(windows)]
+fn set_pin_icon(hwnd: HWND, png: &[u8]) {
+    use windows::Win32::Storage::EnhancedStorage::{
+        PKEY_AppUserModel_ID, PKEY_AppUserModel_RelaunchCommand, PKEY_AppUserModel_RelaunchDisplayNameResource,
+        PKEY_AppUserModel_RelaunchIconResource,
+    };
+    use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+    use windows::Win32::System::Variant::VT_LPWSTR;
+    use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
+    use windows::Win32::UI::Shell::SHStrDupW;
+    use windows::core::HSTRING;
+
+    // The launcher next to the build: <folder>	argetdiagictory.exe -> <folder>.
+    let Some(root) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.parent()?.parent()?.to_path_buf())) else {
+        return;
+    };
+    let launcher = ["VIX-PC.exe", "Start VIX-PC.cmd"].iter().map(|n| root.join(n)).find(|p| p.is_file());
+    let Some(launcher) = launcher else {
+        return;
+    };
+    let Some(dir) = std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("VIctory")) else {
+        return;
+    };
+    let ico = dir.join("vix-pc.ico");
+    let Some(bytes) = png_to_ico(png) else {
+        return;
+    };
+    if std::fs::create_dir_all(&dir).is_err() || std::fs::write(&ico, bytes).is_err() {
+        return;
+    }
+    let text = |s: &str| -> Option<PROPVARIANT> {
+        let mut value = PROPVARIANT::default();
+        // SAFETY: a fresh PROPVARIANT made a string one; the string is the shell's
+        // allocation, which PropVariantClear (its Drop) frees.
+        unsafe {
+            let inner = &mut *value.Anonymous.Anonymous;
+            inner.Anonymous.pwszVal = SHStrDupW(&HSTRING::from(s)).ok()?;
+            inner.vt = VT_LPWSTR;
+        }
+        Some(value)
+    };
+    // SAFETY: COM on this (helper) thread for the property store, released after.
+    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+    // SAFETY: a live window of this process.
+    if let Ok(store) = unsafe { SHGetPropertyStoreForWindow::<IPropertyStore>(hwnd) } {
+        let props = [
+            (PKEY_AppUserModel_ID, "VIXPC.Game".to_owned()),
+            (PKEY_AppUserModel_RelaunchCommand, format!("\"{}\"", launcher.display())),
+            (PKEY_AppUserModel_RelaunchDisplayNameResource, "VIX-PC".to_owned()),
+            (PKEY_AppUserModel_RelaunchIconResource, format!("{},0", ico.display())),
+        ];
+        let mut ok = true;
+        for (key, value) in &props {
+            match text(value) {
+                // SAFETY: a valid key and value.
+                Some(v) => ok &= unsafe { store.SetValue(key, &v) }.is_ok(),
+                None => ok = false,
+            }
+        }
+        // SAFETY: as above.
+        ok &= unsafe { store.Commit() }.is_ok();
+        tracing::info!(ok, launcher = %launcher.display(), "taskbar pin set to the game's logo");
+    }
+    if com {
+        // SAFETY: pairs the successful CoInitializeEx above.
+        unsafe { CoUninitialize() };
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn an_ico_wraps_the_png() {
+    let mut png = vec![0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+    png.extend_from_slice(&150u32.to_be_bytes());
+    png.extend_from_slice(&300u32.to_be_bytes());
+    let ico = png_to_ico(&png).unwrap();
+    assert_eq!(&ico[..6], &[0, 0, 1, 0, 1, 0]);
+    assert_eq!((ico[6], ico[7]), (150, 0));
+    assert_eq!(u32::from_le_bytes(ico[18..22].try_into().unwrap()), 22);
+    assert_eq!(&ico[22..], &png[..]);
+    assert!(png_to_ico(b"not a png at all, no.....").is_none());
 }
 
 #[cfg(test)]
