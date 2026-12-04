@@ -44,7 +44,7 @@ const SWITCHES: &[(&str, &[&str])] = &[
 
 /// One-off actions: the menu name and the natives it needs.
 const ACTIONS: &[(&str, &[&str])] = &[
-    ("tricks.rewind", &["SET_ENTITY_COORDS", "SET_ENTITY_HEADING"]),
+    ("tricks.rewind", &["START_PLAYER_TELEPORT", "GET_PLAYER_INDEX"]),
     (
         "tricks.panic",
         &["CLEAR_PLAYER_WANTED_LEVEL", "GET_ENTITY_MAX_HEALTH", "SET_ENTITY_HEALTH", "STOP_ENTITY_FIRE", "CLEAR_PED_BLOOD_DAMAGE"],
@@ -349,11 +349,10 @@ fn run(image: usize, state: &mut State, name: &'static str) -> String {
             let index = state.trail.len().saturating_sub(1 + back);
             let (at, heading) = state.trail[index];
             let Some(who) = target(image) else { return format!("{title}: no player yet") };
-            let mut args = [who[0], who[1], crate::scriptvm::pack_xy(at[0], at[1]), float(at[2]), 0, 0, 0, 0, float(-1.0)];
-            if call(image, "SET_ENTITY_COORDS", &mut args, 0).is_none() {
+            if !crate::pedpool::teleport_entity(image, who, at) {
                 return format!("{title}: the move did not run");
             }
-            call(image, "SET_ENTITY_HEADING", &mut [who[0], who[1], float(heading)], 0);
+            let _ = heading;
             let went = state.trail.len() - 1 - index;
             state.trail.truncate(index + 1);
             format!("{title}: back {went} s")

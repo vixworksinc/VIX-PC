@@ -2083,9 +2083,9 @@ pub fn install_default() {
         page.entries.insert(0, Entry::Action("extras.model.save"));
     }    menu.set_options(
         "player.noclip.speed",
-        &["5", "10", "20", "35", "50", "75", "100"],
+        &["2", "5", "10", "20", "35", "50"],
     );
-    menu.set_choice("player.noclip.speed", "35");
+    menu.set_choice("player.noclip.speed", "10");
     for name in ["player.hold", "player.fly", "player.god", "vehicle.spawn.enter"] {
         menu.set_toggle(name, false);
     }

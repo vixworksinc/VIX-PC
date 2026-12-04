@@ -85,9 +85,9 @@ const ACTIONS: &[(&str, &[&str])] = &[
     ("more.veh.locks.apply", &["SET_VEHICLE_DOORS_LOCKED"]),
     ("more.veh.lights.apply", &["SET_VEHICLE_LIGHTS"]),
     ("more.tp.save", &["GET_ENTITY_HEADING"]),
-    ("more.tp.load", &["SET_ENTITY_COORDS", "SET_ENTITY_HEADING"]),
-    ("more.tp.up", &["SET_ENTITY_COORDS"]),
-    ("more.tp.down", &["SET_ENTITY_COORDS"]),
+    ("more.tp.load", &["START_PLAYER_TELEPORT", "GET_PLAYER_INDEX"]),
+    ("more.tp.up", &["START_PLAYER_TELEPORT", "GET_PLAYER_INDEX"]),
+    ("more.tp.down", &["START_PLAYER_TELEPORT", "GET_PLAYER_INDEX"]),
     ("more.time.apply", &["SET_CLOCK_TIME"]),
     ("more.fires.out", &["STOP_FIRE_IN_RANGE"]),
     ("more.radio.next", &["SKIP_RADIO_FORWARD"]),
@@ -102,7 +102,7 @@ const ACTIONS: &[(&str, &[&str])] = &[
     ("more.jump", &["TASK_JUMP"]),
     ("more.die", &["SET_ENTITY_HEALTH"]),
     ("more.second.bring", &["VI_GET_SECONDARY_PLAYER_PED", "SET_ENTITY_COORDS"]),
-    ("more.second.goto", &["VI_GET_SECONDARY_PLAYER_PED", "SET_ENTITY_COORDS"]),
+    ("more.second.goto", &["VI_GET_SECONDARY_PLAYER_PED", "START_PLAYER_TELEPORT", "GET_PLAYER_INDEX"]),
     ("more.tp.waypoint.off", &["SET_WAYPOINT_OFF"]),
     ("more.veh.stop", &["SET_VEHICLE_FORWARD_SPEED"]),
     ("more.veh.doors.close", &["SET_VEHICLE_DOORS_SHUT"]),
@@ -714,10 +714,10 @@ fn target(image: usize) -> Option<[u64; 2]> {
     player_vehicle_guid(image).or_else(|| player_ped_ref(image))
 }
 
-/// scripthook-vi's `MoveTo`: `SET_ENTITY_COORDS` with the flags false and -1.0.
+/// scripthook-vi's `MoveTo` for other people; the player goes through the game's own
+/// teleport (see [`crate::pedpool::teleport_entity`]).
 fn move_to(image: usize, who: [u64; 2], at: [f32; 3]) -> bool {
-    let mut args = [who[0], who[1], crate::scriptvm::pack_xy(at[0], at[1]), float(at[2]), 0, 0, 0, 0, float(-1.0)];
-    call(image, "SET_ENTITY_COORDS", &mut args, 0).is_some()
+    crate::pedpool::teleport_entity(image, who, at)
 }
 
 fn run(image: usize, state: &mut State, name: &'static str) -> String {
@@ -779,7 +779,7 @@ fn run(image: usize, state: &mut State, name: &'static str) -> String {
             let slot = choice_index("more.tp.slot", SLOTS);
             let Some((at, heading)) = state.slots[slot] else { return format!("{title}: slot {} is empty", slot + 1) };
             let Some(who) = target(image) else { return format!("{title}: no player yet") };
-            move_to(image, who, at) && call(image, "SET_ENTITY_HEADING", &mut [who[0], who[1], float(heading)], 0).is_some()
+            { let _ = heading; move_to(image, who, at) }
         }
         "more.tp.up" | "more.tp.down" => {
             let Some(who) = target(image) else { return format!("{title}: no player yet") };

@@ -1913,18 +1913,78 @@ pub(crate) fn warp_entity_ref_no_offset(image: usize, guid: [u64; 2], pos: [f32;
     invoke_slots(image, SET_COORDS_NO_OFFSET_RVA, &mut args, 0);
 }
 
-/// A long move (the waypoint teleports): the game is asked to load the ground there, then
-/// `SET_ENTITY_COORDS` with the script-typical flags (false x4, -1.0), as scripthook-vi's
-/// trainer moves. Not `SET_ENTITY_COORDS_NO_OFFSET`: a waypoint teleport through it never
-/// returned (2026-12-04 stall stacks: the script thread inside that native at 0x3C13738
-/// while the title's main thread waited on it, the same hang no-clip hit on 2026-11-30).
+/// Moves an entity. The player (or the vehicle the player is in) goes through the game's
+/// own streamed teleport ([`teleport_player`]): setting the player's position directly
+/// from our script tick froze the game, through either native (2026-12-04 stall stacks: the
+/// script thread waiting inside `SET_ENTITY_COORDS_NO_OFFSET` at 0x3C13738 after a
+/// waypoint teleport, and inside `SET_ENTITY_COORDS` at 0x3C137D4 after a few seconds of
+/// no-clip steps, both in the same lock while the title's main thread waited on it).
+/// Anything else is set with `SET_ENTITY_COORDS` (moving other people and cars never hung).
 /// Returns false when the native did not match this game build (nothing is moved then).
 pub(crate) fn teleport_entity(image: usize, guid: [u64; 2], pos: [f32; 3]) -> bool {
+    let me = player_ped_ref(image);
+    if Some(guid) == me || (me.is_some() && Some(guid) == player_vehicle_guid(image)) {
+        return teleport_player(image, pos);
+    }
     let xy = crate::scriptvm::pack_xy(pos[0], pos[1]);
     let z = u64::from(pos[2].to_bits());
-    crate::natives::call(image, "REQUEST_COLLISION_AT_COORD", &mut [xy, z], 0);
     let mut args = [guid[0], guid[1], xy, z, 0, 0, 0, 0, u64::from((-1.0f32).to_bits())];
     crate::natives::call(image, "SET_ENTITY_COORDS", &mut args, 0).is_some()
+}
+
+/// A streamed teleport in progress: polled until this time.
+static PLAYER_TELEPORT_UNTIL: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+fn player_index_native(image: usize) -> Option<u64> {
+    crate::natives::call(image, "GET_PLAYER_INDEX", &mut [], 1).map(|r| r[0] & 0xFFFF_FFFF)
+}
+
+/// The game's own teleport for the player (`START_PLAYER_TELEPORT`): it loads the area and
+/// moves the player itself, over the next frames. Its six flags are passed false, as
+/// scripthook-vi's trainer does (their meaning is not known). The heading is kept.
+pub(crate) fn teleport_player(image: usize, pos: [f32; 3]) -> bool {
+    let Some(player) = player_index_native(image) else {
+        return false;
+    };
+    let heading = player_ped_ref(image)
+        .and_then(|p| crate::natives::call(image, "GET_ENTITY_HEADING", &mut [p[0], p[1]], 1))
+        .map_or(0, |r| r[0] & 0xFFFF_FFFF);
+    let mut args = [
+        player,
+        crate::scriptvm::pack_xy(pos[0], pos[1]),
+        u64::from(pos[2].to_bits()),
+        heading,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    ];
+    let started = crate::natives::call(image, "START_PLAYER_TELEPORT", &mut args, 0).is_some();
+    if started && let Ok(mut until) = PLAYER_TELEPORT_UNTIL.lock() {
+        *until = Some(std::time::Instant::now() + Duration::from_secs(15));
+    }
+    started
+}
+
+/// Keeps a started teleport going, as game scripts do: `UPDATE_PLAYER_TELEPORT` each tick
+/// while `IS_PLAYER_TELEPORT_ACTIVE`, for at most 15 s.
+fn pump_player_teleport(image: usize) {
+    let Ok(mut until) = PLAYER_TELEPORT_UNTIL.lock() else {
+        return;
+    };
+    let Some(end) = *until else {
+        return;
+    };
+    let active = crate::natives::call(image, "IS_PLAYER_TELEPORT_ACTIVE", &mut [], 1).is_some_and(|r| r[0] & 0xFF != 0);
+    if !active || std::time::Instant::now() > end {
+        *until = None;
+        return;
+    }
+    if let Some(player) = player_index_native(image) {
+        crate::natives::call(image, "UPDATE_PLAYER_TELEPORT", &mut [player, 0], 1);
+    }
 }
 
 /// Where a waypoint teleport lands: the marker's height when it has one, else the
@@ -2060,7 +2120,12 @@ pub fn noclip_velocity(right: [f32; 3], forward: [f32; 3], keys: u32, speed_mps:
 }
 
 /// Faster than this outruns the world's streaming (long fast flights crashed the game).
-const NOCLIP_MAX_MPS: f32 = 100.0;
+const NOCLIP_MAX_MPS: f32 = 50.0;
+/// On foot, no-clip keeps the character at least this high off the ground while moving
+/// sideways (the game's walking takes over on the ground), metres...
+const NOCLIP_HOVER_M: f32 = 1.5;
+/// ...rising at this speed until it is, metres a second.
+const NOCLIP_LIFT_MPS: f32 = 3.0;
 
 /// How much faster the player's walk is run while flying on foot, as `f32` bits (0: not).
 static NOCLIP_WALK: AtomicU32 = AtomicU32::new(0);
@@ -2083,11 +2148,6 @@ fn release_noclip_entity(image: usize, guid: [u64; 2]) {
 /// the entity and moved it with `SET_ENTITY_COORDS_NO_OFFSET`; on the first move step that
 /// call never returned (stall stacks: the script thread waiting inside the native at rva
 /// 0x3C13738 while the title's main thread waited on it), so no-clip now flies by velocity.
-/// On-foot no-clip moves by steps only when `SET_ENTITY_COORDS` matched this build.
-fn step_noclip_bound() -> bool {
-    crate::natives::is_bound("SET_ENTITY_COORDS")
-}
-
 fn engage_noclip_entity(image: usize, guid: [u64; 2]) {
     freeze_entity_ref(image, guid, false);
     set_entity_collision_ref(image, guid, false, false);
@@ -2111,6 +2171,8 @@ pub fn script_player_tick(image: usize) {
             notify("GOD: no player ped yet");
         }
     }
+
+    pump_player_teleport(image);
 
     // F12: Waypoint teleport on the script thread (non-blocking, no sleep!).
     if PENDING_WAYPOINT_TP.swap(false, Ordering::AcqRel) {
@@ -2215,9 +2277,6 @@ pub fn script_player_tick(image: usize) {
         }
         engage_noclip_entity(image, target_guid);
         set_entity_velocity_ref(image, target_guid, [0.0, 0.0, 0.0]);
-        if target_guid == ped_guid && step_noclip_bound() {
-            freeze_entity_ref(image, target_guid, true);
-        }
         st.active_ref = Some(target_guid);
         st.pos = entity_coords_native(image, target_guid);
         st.last_tick = now;
@@ -2236,9 +2295,6 @@ pub fn script_player_tick(image: usize) {
     // state while it is on.
     if now.duration_since(st.last_engage) >= Duration::from_millis(600) {
         engage_noclip_entity(image, target_guid);
-        if target_guid == ped_guid && step_noclip_bound() {
-            freeze_entity_ref(image, target_guid, true);
-        }
         st.last_engage = now;
     }
 
@@ -2257,10 +2313,8 @@ pub fn script_player_tick(image: usize) {
         return;
     };
     st.pos = Some(cur);
-    // On foot the character is frozen and moved a step a tick (below); no walk rate.
-    let stepping = target_guid == ped_guid && step_noclip_bound();
     // A jog is about 4 m/s; the engine may hold the rate lower than asked.
-    let walk = if !stepping && target_guid == ped_guid && keys & (KEY_BIT_W | KEY_BIT_S | KEY_BIT_A | KEY_BIT_D) != 0 {
+    let walk = if target_guid == ped_guid && keys & (KEY_BIT_W | KEY_BIT_S | KEY_BIT_A | KEY_BIT_D) != 0 {
         (speed.min(NOCLIP_MAX_MPS) / 4.0).clamp(1.0, 10.0).to_bits()
     } else {
         0
@@ -2308,31 +2362,20 @@ pub fn script_player_tick(image: usize) {
     if !vel.iter().all(|v| v.is_finite()) {
         return;
     }
-    if stepping {
-        // On foot the game's walking set the sideways speed back every frame (asked 100 m/s,
-        // got 0.6: 2026-12-04), so the frozen character is moved a step a tick instead, as
-        // scripthook-vi's trainer flies: SET_ENTITY_COORDS, never the _NO_OFFSET form.
-        if vel.iter().any(|v| *v != 0.0) {
-            let step = dt.clamp(0.0, 0.1);
-            let to = [cur[0] + vel[0] * step, cur[1] + vel[1] * step, cur[2] + vel[2] * step];
-            let mut args = [
-                target_guid[0],
-                target_guid[1],
-                crate::scriptvm::pack_xy(to[0], to[1]),
-                u64::from(to[2].to_bits()),
-                0,
-                0,
-                0,
-                0,
-                u64::from((-1.0f32).to_bits()),
-            ];
-            crate::natives::call(image, "SET_ENTITY_COORDS", &mut args, 0);
-        }
-        st.last_warp = now;
-    } else {
-        set_entity_velocity_ref(image, target_guid, vel);
-        st.last_warp = now;
+    // On foot, the game's walking sets the sideways speed back while the feet are on the
+    // ground (asked 100 m/s, got 0.6: 2026-12-04). Moving the frozen character by steps
+    // froze the game instead, so no-clip only ever sets a speed: going sideways close to
+    // the ground also lifts the character a little, so it flies instead of walking.
+    if target_guid == ped_guid
+        && (vel[0] != 0.0 || vel[1] != 0.0)
+        && crate::natives::call(image, "GET_ENTITY_HEIGHT_ABOVE_GROUND", &mut [target_guid[0], target_guid[1], 1], 1)
+            .is_some_and(|r| f32::from_bits(r[0] as u32) < NOCLIP_HOVER_M)
+    {
+        vel[2] = vel[2].max(NOCLIP_LIFT_MPS);
     }
+    set_entity_velocity_ref(image, target_guid, vel);
+    st.last_warp = now;
+    let _ = dt;
 }
 pub(crate) fn entity_coords_native(image: usize, guid: [u64; 2]) -> Option<[f32; 3]> {
     let mut args = [guid[0], guid[1], 1];

@@ -1083,7 +1083,7 @@ fn teleport_forward(image: usize) -> String {
     if !(len > 0.01) {
         return "teleport: no heading".to_owned();
     }
-    warp_entity_ref_no_offset(image, me, [at[0] + fx / len * 10.0, at[1] + fy / len * 10.0, at[2]]);
+    crate::pedpool::teleport_entity(image, me, [at[0] + fx / len * 10.0, at[1] + fy / len * 10.0, at[2]]);
     "teleport: 10 m ahead".to_owned()
 }
 
