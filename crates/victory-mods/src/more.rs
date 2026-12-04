@@ -937,7 +937,7 @@ mod placed {
         assert!(has("Player", Entry::Toggle("more.policeignore")));
         assert!(has("Vehicles", Entry::Action("more.veh.wash")));
         assert!(has("World", Entry::Toggle("more.nocops")));
-        assert!(has("Weather", Entry::Toggle("more.time.freeze")));
+        assert!(has("Weather", Entry::Action("more.time.plus")));
         assert!(has("Player", Entry::Action("more.vitals")));
         assert!(has("Teleport", Entry::Action("more.tp.waypoint.off")));
         assert!(has("Player", Entry::Action("more.maxwanted.apply")));

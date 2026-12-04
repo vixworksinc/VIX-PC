@@ -1521,7 +1521,7 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Toggle("menu.particles") => "The drifting specks over the header band",
         Entry::Toggle("menu.hints") => "The one-line description under the list",
         Entry::Toggle("menu.footer") => "The version and frame-rate line under the list",
-        Entry::Choice("menu.theme") => "A whole palette: vix (the default), sunset, vice, mono or custom",
+        Entry::Choice("menu.theme") => "A whole palette: vix (the default, purple dusk), sunset, vice, mono or custom",
         Entry::Choice("menu.opacity") => "How solid the panel's backdrop is",
         Entry::Choice("menu.pos.x") => "Free keeps the dragged box; left, center or right snaps it",
         Entry::Choice("menu.pos.y") => "Free keeps the dragged box; top, middle or bottom snaps it",

@@ -19,7 +19,6 @@ const HOME: &[Entry] = &[
     S("Wardrobe"),
     S("Emotes"),
     S("Money"),
-    S("Missions"),
     S("Menu Settings"),
     A("menu.close"),
 ];
@@ -183,10 +182,6 @@ const WORLD: &[Entry] = &[
     A("extras.pop.heads"),
     A("extras.pop.cycle"),
     R("extras.pop.weapon"),
-    A("extras.dismember"),
-    C("extras.dismember.how"),
-    T("grenade.learn"),
-    R("grenade.status"),
     A("fun.fire"),
     A("fun.riot"),
     A("fun.attackme"),
@@ -208,7 +203,6 @@ const WORLD: &[Entry] = &[
     // Props
     C("spawner.prop_choice"),
     A("spawner.spawn_prop"),
-    A("spawner.list_props"),
     A("spawner.delete_props"),
     // Screen
     A("more.fx.clear"),
@@ -224,8 +218,6 @@ const WORLD: &[Entry] = &[
 
 /// Spawning people, and telling the ones around you what to do (nothing lethal: that is World).
 const PEOPLE: &[Entry] = &[
-    C("wardrobe.character"),
-    A("wardrobe.ped.spawn"),
     C("wardrobe.pedgroup"),
     C("wardrobe.pedmodel"),
     A("wardrobe.pedmodel.spawn"),
@@ -271,7 +263,6 @@ const WARDROBE: &[Entry] = &[
     A("wardrobe.item.remove"),
     A("wardrobe.props.drop"),
     A("wardrobe.clean"),
-    A("wardrobe.scan"),
     C("wardrobe.character"),
     A("wardrobe.model.swap"),
     C("wardrobe.pedgroup"),
@@ -282,7 +273,18 @@ const WARDROBE: &[Entry] = &[
 ];
 
 /// Pages folded into others.
-const GONE: &[&str] = &["Car Tricks", "Mayhem", "Chaos", "Spawners", "Self"];
+/// Missions was a script-logging test page; it and the test rows below are not shown.
+const GONE: &[&str] = &["Car Tricks", "Mayhem", "Chaos", "Spawners", "Self", "Missions"];
+
+/// Rows taken off the pages they were built on: duplicates and notes about how a feature works inside.
+const HIDDEN: &[(&str, Entry)] = &[
+    ("Weather", C("more.time.preset")),
+    ("Weather", A("more.time.apply")),
+    ("Weather", T("more.time.freeze")),
+    ("Weather", N("the read-back names the weather the game resolved to, not the requested hash")),
+    ("Money", N("wallet cash (currency_cash inventory item), read back after each change")),
+    ("Emotes", N("clips are the base game's; the dictionary streams first")),
+];
 
 /// Rows placed here that no module had put on any page (a mistyped name).
 static UNKNOWN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -312,6 +314,11 @@ pub fn arrange(menu: &mut Menu) {
         set_page(menu, name, rows);
     }
     menu.pages.retain(|p| !GONE.contains(&p.name));
+    for (page, row) in HIDDEN {
+        if let Some(p) = menu.pages.iter_mut().find(|p| p.name == *page) {
+            p.entries.retain(|e| e != row);
+        }
+    }
     // Number pad quick keys are a setting, not mayhem.
     if let Some(page) = menu.pages.iter_mut().find(|p| p.name == "Menu Settings")
         && !page.entries.contains(&T("fun.quickkeys"))
@@ -358,3 +365,4 @@ mod tests {
         assert!(unknown.is_empty(), "rows no feature made: {unknown:?}");
     }
 }
+

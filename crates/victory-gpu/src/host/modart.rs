@@ -63,17 +63,18 @@ pub(super) fn palette() -> Palette {
     let pick = |name: &str, fallback: &str| named(m.choice(name).unwrap_or(fallback));
     let theme = m.choice("menu.theme").unwrap_or("vix");
     let (sel, rule, ink, text, header, readout, footer, value, note) = match theme {
-        // VIX-PC: graphite and one cool accent; solid fills, no gradients (both ends alike).
+        // VIX-PC: a beach at dusk. Deep violet panel, a pink-to-peach sunset band on the
+        // selected row, lavender sky for text and edges.
         "vix" => (
-            ([0, 172, 255], [0, 172, 255]),
-            ([0, 172, 255], [0, 172, 255]),
-            [13, 14, 17],
-            [226, 229, 235],
-            [138, 146, 160],
-            [150, 196, 232],
-            [120, 128, 142],
-            [120, 196, 255],
-            [118, 126, 140],
+            ([236, 138, 196], [250, 182, 132]),
+            ([196, 150, 230], [250, 182, 132]),
+            [34, 20, 50],
+            [246, 232, 246],
+            [250, 190, 150],
+            [205, 172, 240],
+            [226, 182, 212],
+            [255, 202, 152],
+            [172, 142, 198],
         ),
         "vice" => (            ([255, 60, 170], [255, 130, 220]),
             (CYAN, PINK),
