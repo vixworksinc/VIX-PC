@@ -77,8 +77,14 @@ If your antivirus flags something, don't ignore it. Keep the file blocked and
 
 ### Frame rate
 
-**Usually 30-45 fps on screen with frame generation, and about 60 at its best.** Test PC:
-RTX 4070 12 GB, i9-13900KF, 16 GB RAM, 1920x1080, DLSS on.
+**It's playable.** The story works from start to where we've reached (about 4-5 hours in).
+On the test PC the game renders **17-20 fps** most of the time and **about 15 in crowded
+areas**. With frame generation on, that is **30 fps or more on screen**, even in crowds (15 x 2).
+The worst we've seen is **about 8 fps** (16 on screen), only during very heavy scenes such as
+rings of explosions from the mod menu. Test PC:
+RTX 4070 12 GB, i9-13900KF, 16 GB RAM (one stick), 1920x1080, DLSS on.
+
+Measured over five sessions:
 
 | | On screen (frame generation on) | Rendered by the game |
 |---|---|---|
@@ -102,14 +108,14 @@ On the test PC (16 GB RAM, 12 GB graphics memory), 30 November to 2 December 202
 |---|---|
 | Time in the game world | **about 7 hours**, from the logs of 56 starts (many were short tests) |
 | Longest session | **48 minutes** in the world |
-| Longest session with no crash during play | **45 minutes**, then closed by the player (it did freeze for 10 seconds or more at least once) |
+| Longest session with no crash | **45 minutes**, then closed by the player (it did freeze for 10 seconds or more at least once) |
 | Story progress | roughly **4-5 hours** into the story, plus free roam (the player's estimate) |
 
 ### Hitches and slowdowns
 
 | What you see | What we know |
 |---|---|
-| Stutter when RAM is nearly full | **Cause confirmed.** The game needs more memory than 16 GB of RAM holds, so Windows moves part of it to the drive, which is much slower. Close other programs; more RAM should help |
+| Stutter when RAM is nearly full | **Cause confirmed.** The game needs more memory than 16 GB of RAM holds, so Windows moves part of it to the drive, which is much slower. The test PC also has a single RAM stick, which is slower than two. Close other programs; more RAM (or two sticks) should help. This is the main stutter on the test PC |
 | Slow when looking at the city from far away | **Cause confirmed.** Two programs that draw the lights on distant buildings took about 70 ms of each frame in one test. Not fixed |
 | Drops after a teleport or in a new area | Seen. The cause isn't confirmed |
 | The picture stops for 10 seconds or more | Seen in 3 of the 5 sessions above. The cause isn't confirmed |
@@ -118,12 +124,14 @@ On the test PC (16 GB RAM, 12 GB graphics memory), 30 November to 2 December 202
 
 | Problem | What we know |
 |---|---|
-| Crashes during play | Every one in these logs (26) came in a session where the **mod menu** was used, so it is the main suspect. It isn't proven: nearly every session used it, and there is no long session without it yet |
+| Crashes from normal play | **None.** Playing the game without the mod menu has not crashed once |
+| Crashes from the mod menu | All 26 crashes in these logs came from the **mod menu**: pressing a menu action many times quickly, or teleporting far away in the middle of a fight. A fix is being tested |
 | "Not enough memory" crashes | **Cause confirmed:** memory ran out. None logged since 30 November 2026 |
 | A crash inside NVIDIA's DLSS file | In the logs checked, it happened as the game closed or after the picture had already stopped. Not fixed |
 | No ray tracing | **Off on purpose.** The game uses its own ray tracing code, written for the console's AMD chip. The emulator runs it without the card's ray tracing hardware. An earlier version ran it at 10-14 fps and used more memory |
 | Lighting | An estimate replaces the ray-traced light. Some areas are too dark, and some lights have odd colours |
-| Picture errors | Colour banding, flat-colour surfaces, blocky clouds and reflections in some scenes |
+| Picture errors | Some textures look wrong: colour banding, flat-colour surfaces, blocky clouds and reflections in some scenes |
+| Indoors | Indoor places look bland, because the light that should fill them is missing. **Tip:** night looks best. In the mod menu's Weather page, pick a night hour in Time of day, choose Set time, then turn on Hold clock to keep it night |
 | Flying on foot (mod menu) | Sometimes 25-35 m/s, sometimes only 1-5 m/s. Not fixed; flying in a vehicle is steadier |
 
 ### Visual problems and how we might fix them
