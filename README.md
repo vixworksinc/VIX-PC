@@ -77,7 +77,7 @@ If your antivirus flags something, don't ignore it. Keep the file blocked and
 
 ### Frame rate
 
-**It's playable.** The story works from start to where we've reached (about 4-5 hours in).
+**It's playable.** The story works from the start through the end of **chapter 1**, which we've beaten.
 On the test PC the game renders **17-20 fps** most of the time and **about 15 in crowded
 areas**. With frame generation on, that is **30 fps or more on screen**, even in crowds (15 x 2).
 The worst we've seen is **about 8 fps** (16 on screen), only during very heavy scenes such as
@@ -102,14 +102,14 @@ Measured over five sessions:
 
 ### Time played
 
-On the test PC (16 GB RAM, 12 GB graphics memory), 30 November to 2 December 2026:
+On the test PC (16 GB RAM, 12 GB graphics memory), 30 November to 4 December 2026:
 
 | | |
 |---|---|
-| Time in the game world | **about 7 hours**, from the logs of 56 starts (many were short tests) |
-| Longest session | **48 minutes** in the world |
+| Time in the game world | **about 8.5 hours**, from the logs of 82 starts (many were short tests) |
+| Longest session | **50 minutes** in the world |
 | Longest session with no crash | **45 minutes**, then closed by the player (it did freeze for 10 seconds or more at least once) |
-| Story progress | roughly **4-5 hours** into the story, plus free roam (the player's estimate) |
+| Story progress | **Chapter 1 beaten**, plus free roam |
 
 ### Hitches and slowdowns
 
