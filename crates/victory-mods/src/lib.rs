@@ -36,6 +36,7 @@ pub mod more;
 pub mod ped_models;
 pub mod tricks;
 pub mod sticky;
+pub mod camprobe;
 pub mod fun;
 pub mod fun2;
 pub mod fun3;

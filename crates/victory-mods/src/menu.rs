@@ -1116,7 +1116,7 @@ fn label(entry: &Entry) -> String {
     if name.starts_with("vehicle.summon.") {
         return "Summon selected".to_owned();
     }
-    if let Some(known) = crate::more::label(name).or_else(|| crate::tricks::label(name)).or_else(|| crate::sticky::label(name)) {
+    if let Some(known) = crate::more::label(name).or_else(|| crate::tricks::label(name)).or_else(|| crate::sticky::label(name)).or_else(|| crate::camprobe::label(name)) {
         return known.to_owned();
     }
     let known = match name {
@@ -1392,7 +1392,7 @@ fn hint(entry: &Entry) -> &'static str {
     if let Some(line) = feature_hint(entry) {
         return line;
     }
-    if let Some(line) = crate::more::hint(entry).or_else(|| crate::tricks::hint(entry)).or_else(|| crate::sticky::hint(entry)) {
+    if let Some(line) = crate::more::hint(entry).or_else(|| crate::tricks::hint(entry)).or_else(|| crate::sticky::hint(entry)).or_else(|| crate::camprobe::hint(entry)) {
         return line;
     }
     match entry {
@@ -2115,6 +2115,7 @@ pub fn install_default() {
     crate::tricks::install(&mut menu);
     crate::sticky::install(&mut menu);
     crate::arrange::arrange(&mut menu);
+    crate::camprobe::install(&mut menu);
     for name in START_OFF {
         menu.set_toggle(name, false);
     }
@@ -2130,7 +2131,8 @@ pub fn install_default() {
 
 /// Switches that act on the player at once and are not carried over from the last run:
 /// a saved Fly switched no-clip on while the world was still loading.
-const START_OFF: [&str; 28] = [
+const START_OFF: [&str; 29] = [
+    "camprobe.on",
     "tricks.superjump",
     "tricks.feather",
     "tricks.cruise",

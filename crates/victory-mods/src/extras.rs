@@ -246,6 +246,7 @@ pub fn tick() {
     crate::emotes::tick();
     crate::more::tick();
     crate::tricks::tick();
+    crate::camprobe::tick();
     shvi_selftest();
     if let Some(request) = autotest() {
         queue(request);

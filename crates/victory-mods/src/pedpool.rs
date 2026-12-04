@@ -2443,7 +2443,7 @@ fn entity_pos(image: usize, entity: usize) -> Option<[f32; 3]> {
 }
 
 /// Where the gameplay camera is, straight from the game's own camera object.
-fn camera_pos(image: usize) -> Option<[f32; 3]> {
+pub(crate) fn camera_pos(image: usize) -> Option<[f32; 3]> {
     // SAFETY: the native fills the vector we hand it; it takes no entity.
     let get: unsafe extern "system" fn(*mut f32) =
         unsafe { std::mem::transmute(image + CAM_COORD_RVA) };
@@ -2454,7 +2454,7 @@ fn camera_pos(image: usize) -> Option<[f32; 3]> {
 }
 
 /// The camera's rotation in radians: pitch in x, yaw in z.
-fn camera_rot(image: usize) -> Option<[f32; 3]> {
+pub(crate) fn camera_rot(image: usize) -> Option<[f32; 3]> {
     // SAFETY: the native fills the vector; order 2 is the world rotation.
     let get: unsafe extern "system" fn(*mut f32, i32) =
         unsafe { std::mem::transmute(image + CAM_ROT_RVA) };
