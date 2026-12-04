@@ -38,7 +38,7 @@ pub struct ApplyReport {
 }
 
 /// What an item is, for navigation and for the renderer's colours.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Entry {
     /// A switch: Enter flips it.
     Toggle(&'static str),
@@ -246,6 +246,13 @@ impl Menu {
     /// or a saved file picks another. Calling it again keeps the selection.
     pub fn set_options(&mut self, name: &'static str, options: &'static [&'static str]) {
         self.choices.entry(name).or_insert((options, 0));
+    }
+
+    /// Swaps a choice's options for another list (a list that depends on another
+    /// choice). The selected label stays selected if the new list has it.
+    pub fn replace_options(&mut self, name: &'static str, options: &'static [&'static str]) {
+        let keep = self.choice(name).and_then(|label| options.iter().position(|o| *o == label)).unwrap_or(0);
+        self.choices.insert(name, (options, keep));
     }
 
     /// Points a choice at the option with this label.
@@ -776,6 +783,11 @@ impl Menu {
         options.get(*index).copied()
     }
 
+    /// The options a choice offers now.
+    pub fn options(&self, name: &str) -> Option<&'static [&'static str]> {
+        self.choices.get(name).map(|(options, _)| *options)
+    }
+
     /// A readout's current text, or empty.
     pub fn readout(&self, name: &str) -> &str {
         self.readouts.get(name).map(String::as_str).unwrap_or("")
@@ -1104,7 +1116,7 @@ fn label(entry: &Entry) -> String {
     if name.starts_with("vehicle.summon.") {
         return "Summon selected".to_owned();
     }
-    if let Some(known) = crate::more::label(name).or_else(|| crate::tricks::label(name)) {
+    if let Some(known) = crate::more::label(name).or_else(|| crate::tricks::label(name)).or_else(|| crate::sticky::label(name)) {
         return known.to_owned();
     }
     let known = match name {
@@ -1150,6 +1162,10 @@ fn label(entry: &Entry) -> String {
         "wardrobe.model.nearest" => "Become nearest ped",
         "wardrobe.model.restore" => "Restore original model",
         "wardrobe.ped.spawn" => "Spawn selected character",
+        "wardrobe.pedgroup" => "Model group",
+        "wardrobe.pedmodel" => "Model",
+        "wardrobe.pedmodel.become" => "Become this model",
+        "wardrobe.pedmodel.spawn" => "Spawn this model",
         "weather.type" => "Weather",
         "weather.set" => "Set weather",
         "weather.random" => "Random weather",
@@ -1170,7 +1186,7 @@ fn label(entry: &Entry) -> String {
         "weapons.try.next" => "Try next gun",
         "weapons.keep.this" => "Keep this gun in my set",
         "weapons.clear.set" => "Empty my set",
-        "weapons.give.full" => "Give full loadout",
+        "weapons.give.full" => "Give all weapons",
         "weapons.infinite.clip" => "Infinite clip",
         "weapons.refill" => "Refill current weapon",
         "weapons.fillclip" => "Fill current clip",
@@ -1376,7 +1392,7 @@ fn hint(entry: &Entry) -> &'static str {
     if let Some(line) = feature_hint(entry) {
         return line;
     }
-    if let Some(line) = crate::more::hint(entry).or_else(|| crate::tricks::hint(entry)) {
+    if let Some(line) = crate::more::hint(entry).or_else(|| crate::tricks::hint(entry)).or_else(|| crate::sticky::hint(entry)) {
         return line;
     }
     match entry {
@@ -1401,7 +1417,8 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Toggle("fun.floatcars") => "Up to 12 nearby cars hang in the air until you switch it off",
         Entry::Choice("fun.traffic") => "How many cars the game makes",
         Entry::Choice("fun.people") => "How many people the game makes",
-        Entry::Submenu("People") => "Riot, dismember, freeze, orders for the people around you",
+        Entry::Submenu("People") => "Spawn people and animals, and give orders to the people around you",
+        Entry::Submenu("Teleport") => "Waypoint, saved spots, steps, rewind, the other character",
         Entry::Submenu("Car Tricks") => "Cars that circle you, follow you, bounce, shake and more",
         Entry::Action("fun.attackme") => "The people around you attack you",
         Entry::Action("fun.come") => "The people around you walk over to you",
@@ -1530,13 +1547,13 @@ fn hint(entry: &Entry) -> &'static str {
 fn feature_hint(entry: &Entry) -> Option<&'static str> {
     Some(match entry {
         Entry::Submenu("Self") => "God mode, no-clip, hover and hold",
-        Entry::Submenu("Vehicles") => "Spawn vehicles, summon, repair and enter",
+        Entry::Submenu("Vehicles") => "Your vehicle, the cars around you, and spawning",
         Entry::Submenu("Spawners") => "Clone player, spawn nearby peds, cars and props",
         Entry::Submenu("Wardrobe") => "Outfits, strip clothes, model changer & ped spawner",
         Entry::Submenu("Weather") => "Weather type, time of day and the held clock",
         Entry::Submenu("Money") => "Cash on the player ped, with a read-back",
         Entry::Submenu("Weapons") => "Loadouts, ammunition and infinite clip",
-        Entry::Submenu("World") => "Health, wanted level, vehicles, game speed and the area",
+        Entry::Submenu("World") => "Weather, time, traffic, and everything that hurts: kills, explosions, fire",
         Entry::Submenu("Emotes") => "Animations for the player",
         Entry::Choice("weapons.collection") => "Loadout the game hands over; left/right changes it",
         Entry::Action("weapons.give.collection") => "Gives the selected loadout (replaces carried weapons)",
@@ -2096,6 +2113,8 @@ pub fn install_default() {
     }
     crate::more::install(&mut menu);
     crate::tricks::install(&mut menu);
+    crate::sticky::install(&mut menu);
+    crate::arrange::arrange(&mut menu);
     for name in START_OFF {
         menu.set_toggle(name, false);
     }
@@ -2541,3 +2560,4 @@ mod tests {
         );
     }
 }
+

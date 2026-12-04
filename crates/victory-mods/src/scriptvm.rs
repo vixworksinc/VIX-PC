@@ -475,6 +475,7 @@ fn maybe_tick(thread: usize) {
             crate::extras::script_thread_tick(image);
             crate::more::script_thread_tick(image);
             crate::tricks::script_thread_tick(image);
+            crate::sticky::script_thread_tick(image);
             crate::scriptlog::script_thread_tick(image, now);
         }
         CURRENT_TICK_THREAD.with(|t| t.set(0));

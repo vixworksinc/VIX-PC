@@ -220,7 +220,13 @@ pub fn tick() {
             // the guns (6 -> 22 owned when found). The loadouts gave it 1 to 4.
             req = Some(Request::GiveItems);
         } else if menu.take_action("weapons.give.collection") {
-            req = Some(Request::GiveSelected);
+            // The whole-arsenal loadouts go the item path too: given as a collection they
+            // reported done and the player got nothing (2026-12-04).
+            req = Some(if gives_everything(menu.choice("weapons.collection")) {
+                Request::GiveItems
+            } else {
+                Request::GiveSelected
+            });
         } else if menu.take_action("weapons.refill") {
             req = Some(Request::Refill);
         } else if menu.take_action("weapons.fillclip") {
@@ -252,6 +258,11 @@ pub fn tick() {
         menu::set_readout("weapons.status", "queued for script thread...".to_owned());
         queue(request);
     }
+}
+
+/// The loadouts meant as "every weapon", which the item path gives for real.
+fn gives_everything(choice: Option<&str>) -> bool {
+    matches!(choice, Some("Full loadout" | "All weapons (32)" | "All weapons (25)"))
 }
 
 fn queue(request: Request) {

@@ -1721,8 +1721,13 @@ fn teleport_waypoint(image: usize) -> String {
     let Some(ped) = player_ped_ref(image) else {
         return "teleport: no player ped yet".to_owned();
     };
-    let target = [marker[0], marker[1], marker[2].max(30.0)];
-    warp_entity_ref_no_offset(image, ped, target);
+    // The vehicle the player is in goes with them.
+    let who = crate::pedpool::player_vehicle_guid(image).unwrap_or(ped);
+    let here = crate::pedpool::entity_coords_native(image, who).map(|p| p[2]);
+    let target = crate::pedpool::waypoint_landing(marker, here);
+    if !crate::pedpool::teleport_entity(image, who, target) {
+        return "teleport: the move did not match this game version".to_owned();
+    }
     format!("teleported to {:.0}, {:.0}", target[0], target[1])
 }
 

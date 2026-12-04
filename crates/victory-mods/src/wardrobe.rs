@@ -200,6 +200,8 @@ enum Request {
     SpawnCharacter(&'static CharacterEntry),
     SwapToNearestPed,
     RestoreOriginalModel,
+    SwapToModel(&'static crate::ped_models::PedModel),
+    SpawnModel(&'static crate::ped_models::PedModel),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -386,9 +388,15 @@ pub fn install(menu: &mut menu::Menu) {
             .with(Entry::Action("wardrobe.model.nearest"))
             .with(Entry::Action("wardrobe.model.restore"))
             .with(Entry::Action("wardrobe.ped.spawn"))
+            .with(Entry::Choice("wardrobe.pedgroup"))
+            .with(Entry::Choice("wardrobe.pedmodel"))
+            .with(Entry::Action("wardrobe.pedmodel.become"))
+            .with(Entry::Action("wardrobe.pedmodel.spawn"))
             .with(Entry::Note("clothing, naked/strip toggle, model swap & ped spawner")),
     );
     menu.set_options("wardrobe.character", CHARACTER_LABELS);
+    menu.set_options("wardrobe.pedgroup", crate::ped_models::GROUP_LABELS);
+    menu.set_options("wardrobe.pedmodel", crate::ped_models::GROUPS[0].2);
     menu.set_readout("wardrobe.status", "ready — press Scan wardrobe or toggle Strip".to_owned());
     menu.set_readout("wardrobe.outfit", "not scanned".to_owned());
     menu.set_readout("wardrobe.worn", "not scanned".to_owned());
@@ -491,6 +499,21 @@ pub fn tick() {
         } else if menu.take_action("wardrobe.ped.spawn") {
             req = Some(Request::SpawnCharacter(picked_char));
         }
+
+        // The model list follows the chosen group.
+        let group = picked_group(menu.choice("wardrobe.pedgroup"));
+        let labels = crate::ped_models::GROUPS[group].2;
+        if !menu.options("wardrobe.pedmodel").is_some_and(|now| std::ptr::eq(now, labels)) {
+            menu.replace_options("wardrobe.pedmodel", labels);
+        }
+        let picked_model = menu.choice("wardrobe.pedmodel").and_then(|label| {
+            crate::ped_models::GROUPS[group].1.iter().find(|m| m.label == label)
+        });
+        if menu.take_action("wardrobe.pedmodel.become") {
+            req = picked_model.map(Request::SwapToModel);
+        } else if menu.take_action("wardrobe.pedmodel.spawn") {
+            req = picked_model.map(Request::SpawnModel);
+        }
     }
 
     if let Some(r) = req {
@@ -563,6 +586,8 @@ pub fn script_thread_tick(image: usize) {
         Request::SpawnCharacter(ch) => handle_spawn_character(image, ch),
         Request::SwapToNearestPed => handle_swap_nearest_ped(image),
         Request::RestoreOriginalModel => handle_restore_original_model(image),
+        Request::SwapToModel(model) => begin_model_swap(image, model.label.to_owned(), model.key, None),
+        Request::SpawnModel(model) => handle_spawn_model(image, model),
     };
     menu::set_readout("wardrobe.status", msg);
 }
@@ -1269,6 +1294,23 @@ fn handle_clean_ped(image: usize) -> String {
 /// button looked broken. Creating from the character's 64-bit model key makes
 /// each press a separate entity. `PERSCHAR` remains only as a fallback when the
 /// character's model is not registered in this chapter.
+/// Which group of [`crate::ped_models::GROUPS`] the menu shows.
+fn picked_group(label: Option<&str>) -> usize {
+    crate::ped_models::GROUPS.iter().position(|(title, ..)| Some(*title) == label).unwrap_or(0)
+}
+
+/// Spawns a ped of one listed model in front of the player.
+fn handle_spawn_model(image: usize, model: &'static crate::ped_models::PedModel) -> String {
+    let Some((pos, heading)) = player_spawn_pose(image, 4.0) else {
+        return "no player ped yet".to_owned();
+    };
+    if !crate::pedpool::model_valid_key(image, model.key) {
+        return format!("{} ({}) is not in this game version", model.label, model.name);
+    }
+    crate::scan::log(&format!("wardrobe: async ped spawn '{}' key 0x{:016X}", model.name, model.key));
+    start_spawn(image, SpawnKind::Ped, model.label.to_owned(), model.key, pos, heading)
+}
+
 fn handle_spawn_character(image: usize, ch: &'static CharacterEntry) -> String {
     let Some((pos, heading)) = player_spawn_pose(image, 4.0) else {
         return "no player ped yet".to_owned();

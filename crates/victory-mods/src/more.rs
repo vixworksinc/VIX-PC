@@ -933,18 +933,18 @@ mod placed {
             menu.pages.iter().find(|p| p.name == page).is_some_and(|p| p.entries.contains(&row))
         };
         use crate::menu::Entry;
-        assert!(has("Player", Entry::Action("more.tp.load")));
+        assert!(has("Teleport", Entry::Action("more.tp.load")));
         assert!(has("Player", Entry::Toggle("more.policeignore")));
-        assert!(has("Vehicles", Entry::Action("more.veh.fix")));
+        assert!(has("Vehicles", Entry::Action("more.veh.wash")));
         assert!(has("World", Entry::Toggle("more.nocops")));
         assert!(has("Weather", Entry::Toggle("more.time.freeze")));
         assert!(has("Player", Entry::Action("more.vitals")));
-        assert!(has("Player", Entry::Action("more.tp.waypoint.off")));
+        assert!(has("Teleport", Entry::Action("more.tp.waypoint.off")));
         assert!(has("Player", Entry::Action("more.maxwanted.apply")));
         assert!(has("Vehicles", Entry::Toggle("more.veh.autorepair")));
         assert!(has("Vehicles", Entry::Action("more.veh.doors.close")));
         assert!(has("Weather", Entry::Action("more.time.minus")));
-        assert!(has("World", Entry::Toggle("more.traffic.hold")));
+        assert!(has("World", Entry::Toggle("more.noboats")));
         assert!(!menu.pages.iter().any(|p| p.name == "Extra Tools"));
     }
 }

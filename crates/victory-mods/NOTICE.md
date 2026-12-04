@@ -59,7 +59,7 @@ the frame-generation UI layer when there is one; its folder is
 
 ## scripthook-vi
 
-`src/more.rs` and 22 rows of `src/native_ids.rs` (marked `(scripthook-vi)`)
+`src/more.rs`, `src/ped_models.rs` and the rows of `src/native_ids.rs` marked `(scripthook-vi)`
 come from **scripthook-vi**:
 
 - Upstream: <https://github.com/modpapi/scripthook-vi>
@@ -75,5 +75,11 @@ headlights; saved spots, step up/down; time of day, freeze clock, follow the
 PC's clock; no random police, trains or boats, everyone flees, put out fires,
 next radio station, clear screen effects, stop camera shake. Only natives it
 names with good confidence (behaviour-checked, corroborated or inferred-high).
-Rewritten in Rust for this menu; the rows sit on the Player, Vehicles, World
-and Weather pages.
+Rewritten in Rust for this menu; the rows sit on the Player, Teleport, Vehicles,
+World and Weather pages. The later rows (vitals, max health, recharge, most stars,
+freeze, no gravity, auto-walk, the other character, auto repair, stop dead, doors,
+steering pull, hour forward/back, nearby repair, shake and filter strength) and the
+waypoint teleport's `SET_ENTITY_COORDS` call follow the same trainer.
+
+`src/ped_models.rs` is generated from its name table
+`nativedb/db/1794606036/names/ped_models.tsv` (model names and 64-bit model keys).

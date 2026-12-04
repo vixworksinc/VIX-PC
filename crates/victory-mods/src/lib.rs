@@ -31,8 +31,11 @@ pub mod dump;
 pub mod emotes;
 #[allow(unused, function_casts_as_integer)] // upstream's code, kept as it is
 pub mod extras;
+pub mod arrange;
 pub mod more;
+pub mod ped_models;
 pub mod tricks;
+pub mod sticky;
 pub mod fun;
 pub mod fun2;
 pub mod fun3;
