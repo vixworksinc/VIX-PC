@@ -1943,6 +1943,15 @@ fn player_index_native(image: usize) -> Option<u64> {
 /// moves the player itself, over the next frames. Its six flags are passed false, as
 /// scripthook-vi's trainer does (their meaning is not known). The heading is kept.
 pub(crate) fn teleport_player(image: usize, pos: [f32; 3]) -> bool {
+    // One at a time: a second teleport started while the first is still loading the
+    // area is dropped (stacked teleports were a crash).
+    let busy = PLAYER_TELEPORT_UNTIL
+        .lock()
+        .is_ok_and(|until| until.is_some_and(|end| std::time::Instant::now() < end));
+    if busy {
+        crate::scan::log("teleport: one is already under way; this one is skipped");
+        return true;
+    }
     let Some(player) = player_index_native(image) else {
         return false;
     };

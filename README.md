@@ -125,7 +125,7 @@ On the test PC (16 GB RAM, 12 GB graphics memory), 30 November to 4 December 202
 | Problem | What we know |
 |---|---|
 | Crashes from normal play | **None.** Playing the game without the mod menu has not crashed once |
-| Crashes from the mod menu | All 26 crashes in these logs came from the **mod menu**: pressing a menu action many times quickly, or teleporting far away in the middle of a fight. A fix is being tested |
+| Crashes from the mod menu | All 26 crashes in these logs came from the **mod menu**: pressing a menu action many times quickly, or teleporting far away in the middle of a fight. Addressed in the newer menu: the player is moved with the game's own teleport, one at a time, and a repeated press runs an action once until it is done. Not yet confirmed in play |
 | "Not enough memory" crashes | **Cause confirmed:** memory ran out. None logged since 30 November 2026 |
 | A crash inside NVIDIA's DLSS file | In the logs checked, it happened as the game closed or after the picture had already stopped. Not fixed |
 | No ray tracing | **Off on purpose.** The game uses its own ray tracing code, written for the console's AMD chip. The emulator runs it without the card's ray tracing hardware. An earlier version ran it at 10-14 fps and used more memory |

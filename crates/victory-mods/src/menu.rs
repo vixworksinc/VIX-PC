@@ -205,6 +205,9 @@ pub struct Menu {
     file_choices: BTreeMap<&'static str, FileChoice>,
     readouts: BTreeMap<&'static str, String>,
     actions: BTreeMap<&'static str, bool>,
+    /// When each game action last went through, and when any did (spam guard).
+    fired: BTreeMap<&'static str, Instant>,
+    last_fired: Option<Instant>,
     /// Set by anything a player changed, cleared by a write.
     dirty: bool,
     /// A short message drawn at the top of the screen, and until when.
@@ -232,6 +235,8 @@ impl Menu {
             file_choices: BTreeMap::new(),
             readouts: BTreeMap::new(),
             actions: BTreeMap::new(),
+            fired: BTreeMap::new(),
+            last_fired: None,
             dirty: false,
             toast: None,
         }
@@ -431,6 +436,9 @@ impl Menu {
                 tracing::info!(feature = name, on = *value, "mod menu toggle");
             }
             Entry::Action(name) => {
+                if !name.starts_with("menu.") && !self.may_fire(name, Instant::now()) {
+                    return;
+                }
                 match name {
                     "menu.close" => {
                         self.open = false;
@@ -494,6 +502,24 @@ impl Menu {
             Entry::Submenu(_) => self.enter(),
             Entry::Choice(_) | Entry::Readout(_) | Entry::Note(_) => {}
         }
+    }
+
+    /// Spam guard for actions that reach the game: a press is dropped while the same
+    /// action's last press is still waiting to be picked up, within SAME_GAP of it, or
+    /// within ANY_GAP of any other game action. Rapid presses used to stack game work
+    /// (spawns, explosions, teleports) faster than the game could take it.
+    fn may_fire(&mut self, name: &'static str, now: Instant) -> bool {
+        const SAME_GAP: Duration = Duration::from_millis(600);
+        const ANY_GAP: Duration = Duration::from_millis(150);
+        let waiting = self.actions.get(name).copied().unwrap_or(false);
+        let same = self.fired.get(name).is_some_and(|at| now.saturating_duration_since(*at) < SAME_GAP);
+        let any = self.last_fired.is_some_and(|at| now.saturating_duration_since(at) < ANY_GAP);
+        if waiting || same || any {
+            return false;
+        }
+        self.fired.insert(name, now);
+        self.last_fired = Some(now);
+        true
     }
 
     fn refresh_config_files(&mut self) -> usize {
@@ -2395,6 +2421,23 @@ pub fn particle_speed() -> f32 {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn rapid_presses_of_a_game_action_go_through_once() {
+        let mut m = Menu::new();
+        let t0 = Instant::now();
+        assert!(m.may_fire("a.go", t0));
+        // Still waiting to be picked up: dropped.
+        m.actions.insert("a.go", true);
+        assert!(!m.may_fire("a.go", t0 + Duration::from_secs(5)));
+        m.actions.clear();
+        // Too soon after itself, or after any other action: dropped.
+        assert!(!m.may_fire("a.go", t0 + Duration::from_millis(300)));
+        assert!(!m.may_fire("b.go", t0 + Duration::from_millis(100)));
+        // Later presses go through.
+        assert!(m.may_fire("b.go", t0 + Duration::from_millis(200)));
+        assert!(m.may_fire("a.go", t0 + Duration::from_millis(700)));
+    }
     use super::*;
 
     fn menu() -> Menu {
