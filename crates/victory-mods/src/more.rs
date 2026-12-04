@@ -288,7 +288,7 @@ pub fn install(menu: &mut menu::Menu) {
 
 /// Puts `rows` on page `page` after the row `after` (or at the end, before a
 /// closing note), leaving out any the page has already.
-fn add_rows(menu: &mut menu::Menu, page: &str, after: Option<Entry>, rows: &[Entry]) {
+pub(crate) fn add_rows(menu: &mut menu::Menu, page: &str, after: Option<Entry>, rows: &[Entry]) {
     let Some(page) = menu.pages.iter_mut().find(|p| p.name == page) else {
         return;
     };

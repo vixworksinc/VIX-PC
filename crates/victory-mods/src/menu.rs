@@ -1104,7 +1104,7 @@ fn label(entry: &Entry) -> String {
     if name.starts_with("vehicle.summon.") {
         return "Summon selected".to_owned();
     }
-    if let Some(known) = crate::more::label(name) {
+    if let Some(known) = crate::more::label(name).or_else(|| crate::tricks::label(name)) {
         return known.to_owned();
     }
     let known = match name {
@@ -1376,7 +1376,7 @@ fn hint(entry: &Entry) -> &'static str {
     if let Some(line) = feature_hint(entry) {
         return line;
     }
-    if let Some(line) = crate::more::hint(entry) {
+    if let Some(line) = crate::more::hint(entry).or_else(|| crate::tricks::hint(entry)) {
         return line;
     }
     match entry {
@@ -2095,6 +2095,7 @@ pub fn install_default() {
         menu.set_toggle("menu.styled", true);
     }
     crate::more::install(&mut menu);
+    crate::tricks::install(&mut menu);
     for name in START_OFF {
         menu.set_toggle(name, false);
     }
@@ -2110,7 +2111,11 @@ pub fn install_default() {
 
 /// Switches that act on the player at once and are not carried over from the last run:
 /// a saved Fly switched no-clip on while the world was still loading.
-const START_OFF: [&str; 24] = [
+const START_OFF: [&str; 28] = [
+    "tricks.superjump",
+    "tricks.feather",
+    "tricks.cruise",
+    "tricks.stuntslowmo",
     "more.freeze",
     "more.nogravity",
     "more.autowalk",
