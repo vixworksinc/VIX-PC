@@ -115,7 +115,7 @@ You need: a Windows 10 or 11 PC, a DirectX 12 graphics card with ray tracing (NV
 AMD Radeon RX 6000 or newer), about 30 GB free, an internet connection, and your own copy of
 the game (its `game_scarlett_master.exe`).
 
-1. **Get `VIX-PC Setup.exe`** from whoever sent you here, or build it yourself (below).
+1. **Download `VIX-PC.Setup.exe`** from the [latest release](https://github.com/vixworksinc/VIX-PC/releases/latest).
 2. **Double-click it.** Windows may say *"Windows protected your PC"* because the file is not
    signed: click **More info**, then **Run anyway**.
 3. **Click Browse** and pick your game's `game_scarlett_master.exe`.
