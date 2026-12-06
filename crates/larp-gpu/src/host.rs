@@ -13100,6 +13100,12 @@ impl Meter {
             self.caption = Some(buffer);
         }
         let Some(caption) = &self.caption else { return };
+        // A window named by `VIX_WINDOW_TITLE` keeps just that name.
+        static NAMED: OnceLock<bool> = OnceLock::new();
+        let named = *NAMED.get_or_init(|| std::env::var("VIX_WINDOW_TITLE").is_ok_and(|t| !t.trim().is_empty()));
+        if named {
+            return;
+        }
         let text = format!(" | larp {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame");
         let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
         text.push(0);

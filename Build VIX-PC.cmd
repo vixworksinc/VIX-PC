@@ -1,6 +1,7 @@
 @echo off
 setlocal
-rem Builds VIX-PC (larp plus the mod menu) from the source in this folder: target\release\larp.exe.
+rem Rebuilds VIX-PC (larp plus the mod menu) from the source in this folder: target\release\larp.exe.
+rem The first time, "Start VIX-PC.cmd" runs "Setup VIX-PC.cmd", which installs what is missing and builds.
 rem Needs Rust (rustup.rs, with Visual Studio's C++ build tools) and the Windows SDK's dxc for the replacement shaders.
 title Build VIX-PC
 pushd "%~dp0"

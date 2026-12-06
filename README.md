@@ -23,8 +23,11 @@
 [larp](https://github.com/gamingwithhomie/larp) (a VIctory-based runtime) that you build yourself
 from this source, plus VIX-PC's in-game F8 mod menu and keyboard layout.
 
-- **Source only.** There are no prebuilt programs or DLLs in this repository. `Build VIX-PC.cmd`
-  compiles everything on your own PC.
+- **Built on your PC.** There are no prebuilt programs in this repository: the setup compiles
+  VIX-PC on your own PC. The only prebuilt files are AMD's and NVIDIA's own signed DLLs for
+  frame generation and DLSS (`fsr\`, `dlss\`), unchanged.
+- **One double-click.** `Start VIX-PC.cmd` runs a short setup the first time: it asks before it
+  installs anything.
 - **No game files.** You need your own copy of the game. No game files are included or
   downloaded.
 - **Work in progress.** It plays well on the test PC (30 fps rendered, 60 on screen), with known problems (see
@@ -51,9 +54,9 @@ antivirus for it.** You build the program yourself from source code anyone can r
 other companies and aren't controlled by this. Building downloads the Rust libraries listed in
 `Cargo.lock`.
 
-**Optional DLLs** (frame generation and DLSS): not included and not required. Get them only from
-the official pages linked below. Before using one, right-click it → **Properties** → **Digital
-Signatures**, and check that the signer is AMD or NVIDIA.
+**The DLLs in `fsr\` and `dlss\`** (frame generation and DLSS) are AMD's and NVIDIA's own, unchanged
+and signed by them. To check one, right-click it → **Properties** → **Digital Signatures**: the
+signer is Advanced Micro Devices or NVIDIA Corporation.
 
 **Your privacy:** log files stay on your PC, but can contain your PC's name and folder names.
 Check them before sharing.
@@ -61,7 +64,9 @@ Check them before sharing.
 | File | What it is |
 |---|---|
 | `target\release\larp.exe` | the runtime with the mod menu, built on your PC from `crates\` and `apps\` |
-| `Build VIX-PC.cmd`, `Start VIX-PC.cmd` | text scripts you can open and read |
+| `Setup VIX-PC.cmd`, `Start VIX-PC.cmd`, `Build VIX-PC.cmd` | text scripts you can open and read |
+| `fsr\` | AMD's signed FSR runtime: frame generation, and upscaling on cards without DLSS ([license](fsr/LICENSE.md)) |
+| `dlss\` | NVIDIA's signed DLSS: upscaling on RTX cards ([notice](dlss/NOTICE.md)) |
 | `vix-pc-controls.ini` | VIX-PC's key layout |
 
 If your antivirus flags something, don't ignore it. Keep the file blocked and
@@ -92,7 +97,7 @@ How it was measured: the game's own frame-rate report every 5 seconds, 931 repor
 | Soft picture in close-ups (faces) | To hold 30 fps the game draws at half size (960x544) and DLSS scales it up to 1080p. The picture is sharpened at 0.4 by default to make up for it. **F10 → Upscaler scale** (balanced or quality) gives a sharper picture at a cost in frame rate |
 | Very dark scenes | Dark rooms are lit by ray tracing and can look very dark. **F10 → Exposure** (+0.5) brightens the picture at no cost |
 | Hitches | The picture sometimes stops for a moment. The cause isn't confirmed; RAM running out (16 GB, one stick) is the main suspect. Close other programs |
-| Crash ("device removed", exit -2005270523) on NVIDIA cards | NVIDIA's shader memory is 512 MB by default and fills up, for example when flying fast with no-clip. **Fix once:** see [NVIDIA cards](#nvidia-cards-do-this-once). Not seen again on the test PC since, with no-clip used in two sessions |
+| Crash ("device removed", exit -2005270523) on NVIDIA cards | NVIDIA's shader memory is 512 MB by default and fills up, for example when flying fast with no-clip. **The setup fixes it** (see [NVIDIA cards](#nvidia-cards)). Not seen again on the test PC since, with no-clip used in two sessions |
 | Crash on "Kill everyone nearby" | Seen once. It now leaves alone people at the wheel of a car and people not fully loaded in; used again since without a crash |
 | Crash loading a save from the pause menu | Seen once. The menu's game features now wait while a save loads, until the new player has settled (about 10 seconds). Not yet tried again |
 | Slow start after a crash | Shaders the game made during a run are saved when it ends; after a crash, the next start makes those again, which can take several minutes. It's quick again after that |
@@ -107,45 +112,39 @@ reaches 100%. Let it finish, and don't start the game twice at once.
 1. **Get the source.** `git clone` this repository, or download the ZIP. If you download the
    ZIP, right-click it, open **Properties** and tick **Unblock** before extracting: Windows
    marks downloaded scripts and won't run them otherwise.
-2. **Install Rust** from [rustup.rs](https://rustup.rs). It offers Visual Studio's C++ build
-   tools if you don't have them; they include the Windows SDK, whose shader compiler (`dxc`)
-   the build uses.
-3. **Double-click `Build VIX-PC.cmd`.** The first build takes 5–15 minutes.
-4. **Double-click `Start VIX-PC.cmd`.** The first time, it asks for your own dump's
-   `game_scarlett_master.exe` and remembers it (in `game-path.txt`).
+2. **Double-click `Start VIX-PC.cmd`.** The first time, it runs `Setup VIX-PC.cmd`, which asks
+   (Y or N) before each step:
+   - **Build tools.** If Rust or Visual Studio's C++ build tools are missing, it offers to install
+     them with winget, Windows' own installer (free, about 7 GB, 10–30 minutes).
+   - **The build.** It compiles VIX-PC (5–15 minutes the first time).
+   - **Frame generation.** On or off: about 60 fps on screen from the game's 30, on any card.
+   - **NVIDIA cards.** It raises the driver's shader memory for the game, which prevents
+     "device removed" crashes. Windows asks for administrator once.
+3. **Pick your game.** It asks for your own dump's `game_scarlett_master.exe` and remembers it
+   (in `game-path.txt`).
+4. **Wait for the shaders.** The first start prepares the game's shaders (a count at the top of
+   the screen). Input is held until it reaches 100%. It happens once.
+
+After that, `Start VIX-PC.cmd` starts the game straight away. To change your answers, run
+`Setup VIX-PC.cmd` again. After pulling new source, run `Build VIX-PC.cmd`.
 
 Your shader cache, the game's saves and the logs go to `%LOCALAPPDATA%\VIX-PC\run` (set
 `VIX_RUN` to put them elsewhere; it can't be inside the source folder). To bring saves over
 from the console or another build, see [docs/setup-and-quickstart.md](docs/setup-and-quickstart.md).
 
-### NVIDIA cards: do this once
+### NVIDIA cards
 
 NVIDIA's driver gives the game 512 MB for shaders by default, which isn't enough and ends in a
-"device removed" crash. Open PowerShell **as administrator** (right-click Start → Terminal
-(Admin)), go to your VIX-PC folder and run:
+"device removed" crash. The setup raises it (2048 MB on cards with 10 GB or more, else 1024 MB),
+for the game only. To do it by hand instead, open PowerShell **as administrator**, go to your
+VIX-PC folder and run `.\target\release\larp.exe nv-profile --mb 2048` (`--mb 1024` on 8 GB
+cards). `.\target\release\larp.exe nv-profile` shows the setting.
 
-```powershell
-.\target\release\larp.exe nv-profile --mb 2048
-```
+### Frame generation and upscaling
 
-Use `--mb 1024` on 8 GB cards. Running `.\target\release\larp.exe nv-profile` shows the setting.
-It only changes the driver's profile for the game.
-
-### Frame generation (optional)
-
-AMD FSR frame generation doubles the frames shown (30 to about 60 fps on the test PC), on any
-graphics card. It isn't included here. To use it, download AMD's official, signed
-**FidelityFX SDK** release from AMD's GitHub (`GPUOpen-LibrariesAndSDKs/FidelityFX-SDK`), and copy
-`amd_fidelityfx_loader_dx12.dll` and `amd_fidelityfx_framegeneration_dx12.dll` from its
-`signedbin` folder into `ffx\fg\` in the VIX-PC folder. Without them, frame generation stays
-off and everything else works. **F10** turns it off or on in the game.
-
-### DLSS (optional, NVIDIA RTX cards)
-
-NVIDIA DLSS upscales the picture on the card's Tensor cores. It isn't included here: download
-the official, NVIDIA-signed `nvngx_dlss.dll` from NVIDIA's DLSS repository on GitHub
-(`NVIDIA/DLSS`, in `lib\Windows_x86_64\rel`) and put it in a folder named `dlss` in the VIX-PC
-folder. Upscaling and its quality are in **F10**; the upscaled picture is sharpened at 0.4 by default (F10 → Upscaler sharpening; a light pass after the upscale).
+AMD FSR frame generation (`fsr\`) doubles the frames shown, on any graphics card. On NVIDIA RTX
+cards DLSS (`dlss\`) upscales the picture; on other cards FSR does. **F10** in the game changes
+both; the upscaled picture is sharpened at 0.4 by default (F10 → Upscaler sharpening).
 
 ### Let an AI coding assistant build it for you
 
@@ -168,7 +167,7 @@ Rules:
 Steps:
 1. Check my PC: Windows version, graphics card and its memory, RAM, and free disk space.
    Make sure there are at least 20 GB free for the build and the game's shader cache.
-2. Read README.md, "Build VIX-PC.cmd", "Start VIX-PC.cmd" and rust-toolchain.toml. Tell me in
+2. Read README.md, "Setup VIX-PC.cmd", "Start VIX-PC.cmd" and rust-toolchain.toml. Tell me in
    a few lines what they do, and stop if something looks unsafe.
 3. Check for git, Rust (rustup) and Visual Studio's C++ build tools ("Desktop development
    with C++", which includes the Windows SDK). Tell me what is missing and install it only
@@ -178,16 +177,14 @@ Steps:
 5. Build, from inside the VIX-PC folder:
    cargo build --locked --release -p larp
    The first build takes 5-15 minutes, so run it in the background.
-   ("Build VIX-PC.cmd" does the same, but waits for a key press at the end.)
+   ("Setup VIX-PC.cmd" does the same and asks the questions below; it waits for key presses.)
 6. If it fails, show me the first real error, explain it, and fix the cause on my PC.
    Do not edit the source code without asking me.
 7. Check that target\release\larp.exe exists.
-8. Do not start the game yourself. Tell me how to: double-click "Start VIX-PC.cmd", pick my
-   own game_scarlett_master.exe the first time, and wait for the shader count to finish.
-   If I have an NVIDIA card, show me the one-time "nv-profile" step from the README; I run it
-   myself as administrator.
-9. Tell me about the optional extras in the README (frame generation and DLSS): what each does
-   and the official download it needs. Download them only if I say yes.
+8. Do not start the game yourself. Tell me how to: double-click "Start VIX-PC.cmd", answer
+   its setup questions (frame generation, and on NVIDIA cards the shader memory fix, which I
+   approve as administrator myself), pick my own game_scarlett_master.exe the first time, and
+   wait for the shader count to finish.
 
 Finish with a short summary: what was built, where it is, what was installed, and anything
 that did not work.

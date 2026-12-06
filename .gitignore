@@ -2,8 +2,8 @@
 **/*.rs.bk
 
 
-# VIX-PC: your game path, the optional DLL folders, logs
+# VIX-PC: your game path, a frame generation build of your own (ffx\fg), logs
 /game-path.txt
-/dlss/
+/vix-setup.txt
 /ffx/
 /logs/

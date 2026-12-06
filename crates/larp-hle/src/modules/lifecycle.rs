@@ -246,6 +246,68 @@ fn hook(hwnd: HWND) {
     }
     super::theme::apply(hwnd);
     detach_ime(hwnd);
+    brand(hwnd);
+}
+
+/// A top-level window's name and icon. `VIX_WINDOW_TITLE` names it; its icon is the PNG
+/// `VIX_WINDOW_ICON` names, else the title's own logos (its `MicrosoftGame.config`'s
+/// `Square150x150Logo` and `Square44x44Logo`, read from the user's game folder).
+fn brand(hwnd: HWND) {
+    // SAFETY: a window this thread just created.
+    let style = unsafe { wm::GetWindowLongPtrW(hwnd, wm::GWL_STYLE) } as u32;
+    if style & wm::WS_CHILD != 0 {
+        return;
+    }
+    if let Some(title) = std::env::var("VIX_WINDOW_TITLE").ok().filter(|t| !t.trim().is_empty()) {
+        let wide: Vec<u16> = title.encode_utf16().chain([0]).collect();
+        // SAFETY: a window handle and a NUL-terminated text.
+        unsafe { wm::SetWindowTextW(hwnd, wide.as_ptr()) };
+    }
+    let own = std::env::var_os("VIX_WINDOW_ICON").and_then(|p| std::fs::read(p).ok());
+    let dir = crate::runtime::main_image()
+        .and_then(crate::runtime::image_path)
+        .and_then(|p| p.parent().map(std::path::Path::to_path_buf));
+    for (attribute, which) in [("Square150x150Logo", wm::ICON_BIG), ("Square44x44Logo", wm::ICON_SMALL)] {
+        let logo = || title_logo(dir.as_deref()?, attribute).and_then(|p| std::fs::read(p).ok());
+        let Some(png) = own.clone().or_else(logo) else {
+            continue;
+        };
+        // SAFETY: PNG bytes of that length; a PNG is a valid icon image since Vista.
+        let icon = unsafe {
+            wm::CreateIconFromResourceEx(png.as_ptr(), png.len() as u32, 1, 0x0003_0000, 0, 0, wm::LR_DEFAULTCOLOR)
+        };
+        if !icon.is_null() {
+            // SAFETY: a window handle and an icon that lives for the run.
+            unsafe { wm::SendMessageW(hwnd, wm::WM_SETICON, which as WPARAM, icon as LPARAM) };
+        }
+        if which == wm::ICON_BIG {
+            larp_gpu::taskbar::identify(hwnd as usize, png);
+        }
+    }
+}
+
+/// The file a logo attribute of the title's `MicrosoftGame.config` in `dir` names.
+fn title_logo(dir: &std::path::Path, attribute: &str) -> Option<std::path::PathBuf> {
+    let config = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case("MicrosoftGame.config"))?;
+    let text = std::fs::read_to_string(config.path()).ok()?;
+    let at = text.find(&format!("{attribute}=\""))? + attribute.len() + 2;
+    let name = &text[at..at + text[at..].find('"')?];
+    Some(dir.join(name))
+}
+
+#[cfg(test)]
+#[test]
+fn title_logo_is_read_from_the_config() {
+    let dir = std::env::temp_dir().join(format!("larp-logo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("MicrosoftGame.Config"), r#"<Game><ShellVisuals Square150x150Logo="big.png" Square44x44Logo="small.png"/></Game>"#).unwrap();
+    assert_eq!(title_logo(&dir, "Square150x150Logo"), Some(dir.join("big.png")));
+    assert_eq!(title_logo(&dir, "Square44x44Logo"), Some(dir.join("small.png")));
+    assert_eq!(title_logo(&dir, "StoreLogo"), None);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Detaches the Windows IME from `hwnd` so CJK input methods (MS Pinyin,

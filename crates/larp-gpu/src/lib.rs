@@ -70,6 +70,7 @@ mod draw;
 mod perf_flags;
 /// The F8 mod menu of VIX-PC (`mods.rs`, `host/modpanel.rs`, the `vix-mods` crate).
 pub mod mods;
+pub mod taskbar;
 pub mod dxgi;
 pub mod fence;
 pub mod frame;
