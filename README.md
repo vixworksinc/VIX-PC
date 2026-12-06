@@ -137,7 +137,7 @@ off and everything else works. **F10** turns it off or on in the game.
 NVIDIA DLSS upscales the picture on the card's Tensor cores. It isn't included here: download
 the official, NVIDIA-signed `nvngx_dlss.dll` from NVIDIA's DLSS repository on GitHub
 (`NVIDIA/DLSS`, in `lib\Windows_x86_64\rel`) and put it in a folder named `dlss` in the VIX-PC
-folder. Upscaling and its quality are in **F10**.
+folder. Upscaling and its quality are in **F10**; the upscaled picture is sharpened at 0.4 by default (F10 → Upscaler sharpening; a light pass after the upscale).
 
 ### Let an AI coding assistant build it for you
 
