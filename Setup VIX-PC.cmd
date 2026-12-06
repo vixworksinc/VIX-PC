@@ -64,7 +64,7 @@ if errorlevel 2 (set "FG=0") else (set "FG=1")
 rem ---- 4. NVIDIA shader memory ----
 echo.
 set "NV="
-for /f "delims=" %%l in ('"target\release\larp.exe" nv-profile 2^>nul ^| findstr /i /c:"larp.exe:"') do set "NV=%%l"
+for /f "delims=" %%l in ('target\release\larp.exe nv-profile 2^>nul ^| findstr /i /c:"larp.exe:"') do set "NV=%%l"
 if not defined NV (echo  [4/4] No NVIDIA card: nothing to do. & goto save)
 echo %NV% | findstr /c:"2048 MiB" /c:"1024 MiB" >nul && (echo  [4/4] NVIDIA shader memory: already raised. & goto save)
 echo  [4/4] NVIDIA card: the driver keeps 512 MB for compiled shaders, which this game fills ("device removed" crash).
@@ -72,7 +72,7 @@ echo        This raises it for the game only, in the driver's profile for larp.e
 choice /c YN /m "        Raise it now"
 if errorlevel 2 (echo  Skipped: run this setup again if the game crashes with "device removed". & goto save)
 powershell.exe -NoProfile -Command "$m = 0; Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0*' -ErrorAction SilentlyContinue | ForEach-Object { $v = $_.'HardwareInformation.qwMemorySize'; if ($v -gt $m) { $m = $v } }; $mb = if ($m -ge 10GB) { 2048 } else { 1024 }; Write-Host ('        ' + $mb + ' MB for this card.'); Start-Process -FilePath (Resolve-Path 'target\release\larp.exe') -ArgumentList 'nv-profile','--mb',$mb,'--exe','game_scarlett_master.exe' -Verb RunAs -Wait"
-for /f "delims=" %%l in ('"target\release\larp.exe" nv-profile 2^>nul ^| findstr /i /c:"larp.exe:"') do set "NV=%%l"
+for /f "delims=" %%l in ('target\release\larp.exe nv-profile 2^>nul ^| findstr /i /c:"larp.exe:"') do set "NV=%%l"
 echo %NV% | findstr /c:"2048 MiB" /c:"1024 MiB" >nul && (echo  [4/4] Raised.) || (echo  [4/4] Not raised: Windows' prompt was refused or it failed. Run this setup again to retry.)
 
 :save
