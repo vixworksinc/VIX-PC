@@ -59,6 +59,8 @@ set "LARP_MOUSE_CAMERA=direct"
 set "LARP_KEYBOARD_DRIVING=1"
 set "LARP_CONTROLS_INI=%VIX_RUN%\controls.ini"
 if not exist "%LARP_CONTROLS_INI%" copy /y "%VIX_ROOT%\vix-pc-controls.ini" "%LARP_CONTROLS_INI%" >nul
+rem The game at 30 frames a second, always (frame generation shows 60): VIX_FPS_CAP=0 lifts it.
+if not defined VIX_FPS_CAP set "VIX_FPS_CAP=30"
 set "LARP_DISPLAY_MODE=windowed"
 set "LARP_PRELOAD_THREADS=high"
 

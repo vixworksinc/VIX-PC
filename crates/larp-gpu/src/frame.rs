@@ -35,6 +35,16 @@ struct Clock {
 static CLOCK: Mutex<Option<Clock>> = Mutex::new(None);
 static FRAME: AtomicU64 = AtomicU64::new(0);
 
+/// The least frame interval `VIX_FPS_CAP` allows (none when unset or 0).
+fn cap() -> Option<Duration> {
+    static CAP: std::sync::OnceLock<Option<Duration>> = std::sync::OnceLock::new();
+    *CAP.get_or_init(|| {
+        let fps = std::env::var("VIX_FPS_CAP").ok()?.trim().parse::<f64>().ok().filter(|f| *f > 0.0)?;
+        tracing::info!(fps, "frame rate: the title is held at most at this (VIX_FPS_CAP)");
+        Some(Duration::from_secs_f64(1.0 / fps))
+    })
+}
+
 fn clock() -> std::sync::MutexGuard<'static, Option<Clock>> {
     CLOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -49,11 +59,14 @@ pub(crate) extern "system" fn set_interval(
     _period: u32,
     _flags: u32,
 ) -> HRESULT {
-    let interval = match length {
+    let asked = match length {
         0 => SIXTIETH,
         us => Duration::from_micros(u64::from(us)),
     };
-    tracing::info!(?interval, "frame interval: asked by the title");
+    // `VIX_FPS_CAP`: frames a second the title never goes past, whatever
+    // it asks (its own menu's frame rate can leave it asking for 60).
+    let interval = cap().map_or(asked, |least| asked.max(least));
+    tracing::info!(?asked, ?interval, "frame interval: asked by the title");
     // A new interval starts from now, after the last tick handed out.
     let first = LAST
         .iter()

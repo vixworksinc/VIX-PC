@@ -169,6 +169,7 @@ fn heap_alloc(size: usize, align: usize, non_cached: bool) -> Result<(*mut u8, u
             len_bytes: layout.size(),
         });
     }
+    keep_in_ram(ptr, layout.size(), true);
     heap.blocks
         .insert(ptr as usize, Block { size, apu, layout, non_cached });
     heap.by_apu.insert(apu, ptr as usize);
@@ -188,9 +189,55 @@ fn heap_free(ptr: *mut u8) {
     heap.by_apu.remove(&block.apu);
     heap.give_back(block.apu, block.apu + block.layout.size() as u32);
     drop(heap);
+    keep_in_ram(ptr, block.layout.size(), false);
     // SAFETY: allocated by `heap_alloc` with this layout.
     unsafe { std::alloc::dealloc(ptr, block.layout) };
 }
+
+/// The title's audio memory (its sound banks, streams, the decoder's rings)
+/// is kept in RAM (`lock`), or let go again before it is freed. When the
+/// PC's memory is full, Windows moves memory not touched lately to the
+/// page file; the audio, which must be fed every few milliseconds, then
+/// waits on the disk and crackles. Locked pages count towards the
+/// process's working set, whose least size is raised by as much first.
+#[cfg(windows)]
+fn keep_in_ram(ptr: *mut u8, len: usize, lock: bool) {
+    use windows_sys::Win32::System::Memory::{GetProcessWorkingSetSizeEx, SetProcessWorkingSetSizeEx, VirtualLock, VirtualUnlock};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    if len == 0 {
+        return;
+    }
+    let (mut min, mut max, mut flags) = (0usize, 0usize, 0u32);
+    // SAFETY: plain calls on this process and on memory it just allocated (or still owns).
+    unsafe {
+        if !lock {
+            VirtualUnlock(ptr.cast(), len);
+            return;
+        }
+        let process = GetCurrentProcess();
+        // Two pages more: a block that does not start on a page touches one more.
+        let need = len + 0x2000;
+        if GetProcessWorkingSetSizeEx(process, &mut min, &mut max, &mut flags) == 0
+            || SetProcessWorkingSetSizeEx(process, min + need, max.max(min + need), flags) == 0
+            || VirtualLock(ptr.cast(), len) == 0
+        {
+            if len >= 32 << 20 {
+                tracing::warn!(
+                    mb = len >> 20,
+                    error = std::io::Error::last_os_error().raw_os_error(),
+                    "audio memory: not kept in RAM; it may crackle when the PC's memory is full"
+                );
+            }
+            return;
+        }
+    }
+    if len >= 32 << 20 {
+        tracing::info!(mb = len >> 20, "audio memory: kept in RAM");
+    }
+}
+
+#[cfg(not(windows))]
+fn keep_in_ram(_ptr: *mut u8, _len: usize, _lock: bool) {}
 
 /// Sizes the heap once, before anything is allocated from it. The console
 /// reserves both parts up front; we allocate per block, so the sizes only
