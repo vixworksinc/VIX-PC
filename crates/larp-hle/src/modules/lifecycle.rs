@@ -263,7 +263,25 @@ fn brand(hwnd: HWND) {
         // SAFETY: a window handle and a NUL-terminated text.
         unsafe { wm::SetWindowTextW(hwnd, wide.as_ptr()) };
     }
-    let own = std::env::var_os("VIX_WINDOW_ICON").and_then(|p| std::fs::read(p).ok());
+    let own_path = std::env::var_os("VIX_WINDOW_ICON");
+    let own = own_path.as_ref().and_then(|p| std::fs::read(p).ok());
+    // An .ico of several sizes: each place gets the image made for its size,
+    // rather than one large image shrunk by the system.
+    if let (Some(path), Some(ico)) = (&own_path, own.as_ref().filter(|b| b.starts_with(&[0, 0, 1, 0]))) {
+        let wide: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(path.as_os_str()).chain([0]).collect();
+        for (metric, which) in [(wm::SM_CXICON, wm::ICON_BIG), (wm::SM_CXSMICON, wm::ICON_SMALL)] {
+            // SAFETY: plain system calls; the path is NUL-terminated.
+            unsafe {
+                let side = wm::GetSystemMetrics(metric);
+                let icon = wm::LoadImageW(std::ptr::null_mut(), wide.as_ptr(), wm::IMAGE_ICON, side, side, wm::LR_LOADFROMFILE);
+                if !icon.is_null() {
+                    wm::SendMessageW(hwnd, wm::WM_SETICON, which as WPARAM, icon as LPARAM);
+                }
+            }
+        }
+        larp_gpu::taskbar::identify(hwnd as usize, ico.clone());
+        return;
+    }
     let dir = crate::runtime::main_image()
         .and_then(crate::runtime::image_path)
         .and_then(|p| p.parent().map(std::path::Path::to_path_buf));

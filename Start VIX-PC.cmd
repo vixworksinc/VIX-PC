@@ -63,7 +63,7 @@ set "LARP_DISPLAY_MODE=windowed"
 set "LARP_PRELOAD_THREADS=high"
 
 echo Starting VIX-PC (Series S: 1080p picture, DLSS, frame generation 2x)...
-echo In game: F8 = mod menu, F10 = settings, F9 = overlay, F7 = first person, Alt+Enter = fullscreen or window
+echo In game: F8 = mod menu, F10 = settings, F9 = overlay, F7 = first person, F11 or Alt+Enter = fullscreen or window
 echo The first start prepares the game's shaders: wait for the count at the top to reach 100%%; input is held until then.
 pushd "%VIX_ROOT%"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$log = Join-Path (Join-Path $env:VIX_RUN 'logs') ('vix-pc-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date)); Write-Host ('Log: ' + $log); & $env:LARP_EXE run $env:LARP_GAME_EXE --console series-s --execute 2>&1 | Tee-Object -FilePath $log; exit $LASTEXITCODE"

@@ -15,8 +15,11 @@ pub fn identify(hwnd: usize, png: Vec<u8>) {
         .spawn(move || set(hwnd, &png));
 }
 
-/// A one-image .ico around a PNG (Windows reads PNG icons since Vista).
+/// A one-image .ico around a PNG (Windows reads PNG icons since Vista); an .ico as it is.
 pub fn png_to_ico(png: &[u8]) -> Option<Vec<u8>> {
+    if png.starts_with(&[0, 0, 1, 0]) {
+        return Some(png.to_vec());
+    }
     if png.len() < 24 || &png[1..4] != b"PNG" {
         return None;
     }

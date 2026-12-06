@@ -94,7 +94,7 @@ How it was measured: the game's own frame-rate report every 5 seconds, 931 repor
 
 | Problem | What we know |
 |---|---|
-| Soft picture in close-ups (faces) | To hold 30 fps the game draws at half size (960x544) and DLSS scales it up to 1080p. The picture is sharpened at 0.4 by default to make up for it. **F10 → Upscaler scale** (balanced or quality) gives a sharper picture at a cost in frame rate |
+| Soft picture in close-ups (faces) | To hold 30 fps the game draws at half size (960x544) and DLSS scales it up to 1080p. **F10 → Upscaler sharpening** adds a light sharpening pass. **F10 → Upscaler scale** (balanced or quality) gives a sharper picture at a cost in frame rate |
 | Very dark scenes | Dark rooms are lit by ray tracing and can look very dark. **F10 → Exposure** (+0.5) brightens the picture at no cost |
 | Hitches | The picture sometimes stops for a moment. The cause isn't confirmed; RAM running out (16 GB, one stick) is the main suspect. Close other programs |
 | Crash ("device removed", exit -2005270523) on NVIDIA cards | NVIDIA's shader memory is 512 MB by default and fills up, for example when flying fast with no-clip. **The setup fixes it** (see [NVIDIA cards](#nvidia-cards)). Not seen again on the test PC since, with no-clip used in two sessions |
@@ -108,6 +108,39 @@ It takes a while, happens once, and is kept in your cache folder. Input is held 
 reaches 100%. Let it finish, and don't start the game twice at once.
 
 ## How to play
+
+### Install in one click
+
+You need: a Windows 10 or 11 PC, a DirectX 12 graphics card with ray tracing (NVIDIA RTX or
+AMD Radeon RX 6000 or newer), about 30 GB free, an internet connection, and your own copy of
+the game (its `game_scarlett_master.exe`).
+
+1. **Get `VIX-PC Setup.exe`** from whoever sent you here, or build it yourself (below).
+2. **Double-click it.** Windows may say *"Windows protected your PC"* because the file is not
+   signed: click **More info**, then **Run anyway**.
+3. **Click Browse** and pick your game's `game_scarlett_master.exe`.
+4. **Click Install and play.** Then leave it alone. The first time takes about 20 to 60 minutes:
+   it installs the free tools VIX-PC is built with, downloads VIX-PC and builds it on your PC.
+   Windows asks for permission a few times: click **Yes**.
+5. **The game starts by itself** when it is done. The first start prepares the game's shaders:
+   wait for the count at the top to reach the end.
+
+From then on, start the game with the **VIX-PC** icon on your desktop. To update, run
+`VIX-PC Setup.exe` again: it downloads what is new and rebuilds.
+
+**In game:** F8 mod menu, F10 settings, F9 overlay, F7 first person, F11 full screen.
+
+**Something went wrong?** Press **Try again** in the setup window: finished steps are skipped.
+If it still stops, send the file `%LOCALAPPDATA%\VIX-PC\setup.log` (paste that into the
+Explorer address bar) to whoever helps you.
+
+**NVIDIA or AMD:** the setup finds your card. NVIDIA cards get DLSS upscaling; AMD cards get
+AMD FSR. Both get frame generation (about 60 fps on screen from the game's 30).
+
+**Building the setup yourself:** double-click `installer\Build installer.cmd`. It uses the C#
+compiler that comes with Windows and makes `installer\VIX-PC Setup.exe`.
+
+### Install by hand
 
 1. **Get the source.** `git clone` this repository, or download the ZIP. If you download the
    ZIP, right-click it, open **Properties** and tick **Unblock** before extracting: Windows
@@ -144,7 +177,7 @@ cards). `.\target\release\larp.exe nv-profile` shows the setting.
 
 AMD FSR frame generation (`fsr\`) doubles the frames shown, on any graphics card. On NVIDIA RTX
 cards DLSS (`dlss\`) upscales the picture; on other cards FSR does. **F10** in the game changes
-both; the upscaled picture is sharpened at 0.4 by default (F10 → Upscaler sharpening).
+both; F10 → Upscaler sharpening sharpens the upscaled picture (off by default).
 
 ### Let an AI coding assistant build it for you
 
@@ -218,7 +251,7 @@ Keyboard and mouse (VIX-PC's layout; change it in `%LOCALAPPDATA%\VIX-PC\run\con
 | F10 | larp's settings (picture, frame generation, upscaling, controls) |
 | F9 | performance numbers |
 | F7 | first-person view |
-| Alt+Enter | full screen or window |
+| F11 or Alt+Enter | full screen or window |
 
 ## Mod menu
 

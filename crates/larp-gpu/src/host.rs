@@ -14277,7 +14277,7 @@ extern "system" fn window_proc(
 }
 
 /// For the procedure of a window (the title's, through `larp-hle`, or
-/// ours), before anything else sees `message`: true if it is Alt+Enter in
+/// ours), before anything else sees `message`: true if it is Alt+Enter (or F11) in
 /// the window the picture is shown in, which then goes no further. The key
 /// switches that window between how it was and a borderless window over
 /// its monitor ([`switch_borderless`]). The swap chain is not touched: its
@@ -14329,6 +14329,15 @@ pub fn alt_enter(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lpara
     // The key was already down: a repeat.
     const REPEAT: isize = 1 << 30;
     const VK_RETURN: usize = 0x0D;
+    // F11 on its own does the same, as in most PC games.
+    const WM_KEYDOWN: u32 = 0x0100;
+    const VK_F11: usize = 0x7A;
+    if message == WM_KEYDOWN && wparam == VK_F11 && hwnd as usize == SHOWN_IN.load(Ordering::Acquire) {
+        if lparam & REPEAT == 0 {
+            switch_borderless(HWND(hwnd));
+        }
+        return true;
+    }
     let enter = match message {
         WM_SYSKEYDOWN => wparam == VK_RETURN,
         // The character the key makes, which the default procedure would
