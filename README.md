@@ -27,7 +27,7 @@ from this source, plus VIX-PC's in-game F8 mod menu and keyboard layout.
   compiles everything on your own PC.
 - **No game files.** You need your own copy of the game. No game files are included or
   downloaded.
-- **Work in progress.** It plays well on the test PC, with known problems (see
+- **Work in progress.** It plays well on the test PC (30 fps rendered, 60 on screen), with known problems (see
   [Where it stands](#where-it-stands)).
 
 **New in this version:** VIX-PC used to run on its own VIctory-based emulator. It now runs on
@@ -69,25 +69,33 @@ If your antivirus flags something, don't ignore it. Keep the file blocked and
 
 ## Where it stands
 
-Measured on the test PC: RTX 4070 12 GB, i9-13900KF, 16 GB RAM (one stick), 1920x1080,
-Series S settings, DLSS upscaling, ray tracing on. These numbers come from a few sessions on
-5 December 2026, so they are early.
+**It's the best VIX-PC has run:** a steady 30 fps rendered, even in the city, with ray tracing
+on. Measured on the test PC: RTX 4070 12 GB, i9-13900KF, 16 GB RAM (one stick), 1920x1080,
+Series S settings, DLSS upscaling, frame generation on.
 
 | | |
 |---|---|
-| Rendered by the game | **30 fps** most of the time (the game's own cap); about 25 in the slowest tenth |
+| Rendered by the game | **30 fps** typical (the game's own cap); 28-30 in the middle half of the time; about 18 in the slowest 5% |
 | On screen, with frame generation (AMD FSR, 2x) | **about 60 fps** |
 | Ray tracing | **on** (larp runs the game's ray tracing on the card's ray tracing hardware) |
+| Longest session | **about 80 minutes, no crash**, in the city with heavy mod menu use (teleports, riots, spawns, kill and explode everyone nearby) |
+| Time played on this build | about 2 hours over six sessions, 5-6 December 2026 |
 | Story progress | chapter 1 beaten (on the earlier VIX-PC build), plus free roam |
+
+How it was measured: the game's own frame-rate report every 5 seconds, 931 reports over the
+80-minute session on 6 December 2026, loading included.
 
 ### Known problems
 
 | Problem | What we know |
 |---|---|
-| Hitches | The picture sometimes stops for a quarter of a second to a few seconds. The cause isn't confirmed; RAM running out (16 GB, one stick) is the main suspect. Close other programs |
-| Crash ("device removed", exit -2005270523) on NVIDIA cards | NVIDIA's shader memory is 512 MB by default and fills up, for example when flying fast with no-clip. **Fix once:** see [NVIDIA cards](#nvidia-cards-do-this-once) |
-| Crash loading a save from the pause menu | Seen once. The menu's game features now wait while a save loads, until the new player has settled (about 10 seconds). Not yet confirmed in play |
-| Crash on "Kill everyone nearby" | Seen once. It now leaves alone people at the wheel of a car and people not fully loaded in. Not yet confirmed in play |
+| Soft picture in close-ups (faces) | To hold 30 fps the game draws at half size (960x544) and DLSS scales it up to 1080p. The picture is sharpened at 0.4 by default to make up for it. **F10 → Upscaler scale** (balanced or quality) gives a sharper picture at a cost in frame rate |
+| Very dark scenes | Dark rooms are lit by ray tracing and can look very dark. **F10 → Exposure** (+0.5) brightens the picture at no cost |
+| Hitches | The picture sometimes stops for a moment. The cause isn't confirmed; RAM running out (16 GB, one stick) is the main suspect. Close other programs |
+| Crash ("device removed", exit -2005270523) on NVIDIA cards | NVIDIA's shader memory is 512 MB by default and fills up, for example when flying fast with no-clip. **Fix once:** see [NVIDIA cards](#nvidia-cards-do-this-once). Not seen again on the test PC since, with no-clip used in two sessions |
+| Crash on "Kill everyone nearby" | Seen once. It now leaves alone people at the wheel of a car and people not fully loaded in; used again since without a crash |
+| Crash loading a save from the pause menu | Seen once. The menu's game features now wait while a save loads, until the new player has settled (about 10 seconds). Not yet tried again |
+| Slow start after a crash | Shaders the game made during a run are saved when it ends; after a crash, the next start makes those again, which can take several minutes. It's quick again after that |
 | NVIDIA DLSS frame generation | Needs NVIDIA's `nvngx_dlssg.dll`, which isn't set up here; VIX-PC uses AMD's FSR frame generation instead, which works on any card |
 
 **The first start prepares the game's shaders** (a count at the top of the screen, about 60,000).
