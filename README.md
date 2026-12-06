@@ -1,0 +1,283 @@
+# VIX-PC
+
+> [!IMPORTANT]
+> **Notice to rights holders and users**
+>
+> - **Independent project.** VIX-PC is unofficial. No game or console company made, approved or
+>   supports it. Any names used only say what it works with, and belong to their owners.
+> - **No game included.** This repository holds no copy of a game, and no game art, sound, video
+>   or story files. It has no links to any. Please don't post or ask for them here.
+> - **Open source.** The code, which builds on other projects, is free under the [GPL-3.0](LICENSE), with
+>   [credits](docs/credits.md). The small pieces needed to work with the game's file format and
+>   program are limited to those the [asset policy](docs/asset-policy.md) describes, plus short
+>   byte patterns used to check the game's version.
+> - **Not for piracy.** VIX-PC isn't made to remove copy protection. Use it only with a copy of
+>   the game you are legally allowed to use. You are responsible for following your local law.
+> - **Free.** This repository sells nothing and asks for no money.
+> - **Think something here infringes your rights?** Please
+>   [open an issue](https://github.com/vixworksinc/VIX-PC/issues) titled "Rights request" naming
+>   the file and the reason. It will be reviewed in good faith, and anything that shouldn't be
+>   here will be removed.
+
+**Play your own Xbox Series copy of the game (version 1.0.2.1) on a Windows PC.** VIX-PC is
+[larp](https://github.com/gamingwithhomie/larp) (a VIctory-based runtime) that you build yourself
+from this source, plus VIX-PC's in-game F8 mod menu and keyboard layout.
+
+- **Source only.** There are no prebuilt programs or DLLs in this repository. `Build VIX-PC.cmd`
+  compiles everything on your own PC.
+- **No game files.** You need your own copy of the game. No game files are included or
+  downloaded.
+- **Work in progress.** It plays well on the test PC, with known problems (see
+  [Where it stands](#where-it-stands)).
+
+**New in this version:** VIX-PC used to run on its own VIctory-based emulator. It now runs on
+larp, which is much faster (30 fps rendered instead of 17-20) and has ray tracing on. The mod
+menu, its theme and the keyboard layout came over.
+
+## Is it safe? (antivirus warnings)
+
+**You don't need any suspicious files to use VIX-PC, and you should never turn off your
+antivirus for it.** You build the program yourself from source code anyone can read.
+
+**Why an antivirus might still warn you.** Emulators do some things malware also does:
+
+| What VIX-PC does | Why |
+|---|---|
+| Loads the game into its own memory, and changes that memory | to run the game and the mod menu. It doesn't change other programs |
+| Reads the keyboard and mouse | for game controls and shortcuts. Its game controls only listen while the game's window is in front |
+| Has no digital signature | you built it yourself, so Windows doesn't know who made it |
+
+**Internet:** VIX-PC doesn't need it to play. Your graphics driver and the optional DLLs are made by
+other companies and aren't controlled by this. Building downloads the Rust libraries listed in
+`Cargo.lock`.
+
+**Optional DLLs** (frame generation and DLSS): not included and not required. Get them only from
+the official pages linked below. Before using one, right-click it → **Properties** → **Digital
+Signatures**, and check that the signer is AMD or NVIDIA.
+
+**Your privacy:** log files stay on your PC, but can contain your PC's name and folder names.
+Check them before sharing.
+
+| File | What it is |
+|---|---|
+| `target\release\larp.exe` | the runtime with the mod menu, built on your PC from `crates\` and `apps\` |
+| `Build VIX-PC.cmd`, `Start VIX-PC.cmd` | text scripts you can open and read |
+| `vix-pc-controls.ini` | VIX-PC's key layout |
+
+If your antivirus flags something, don't ignore it. Keep the file blocked and
+[open an issue](https://github.com/vixworksinc/VIX-PC/issues) with the file's name and the warning.
+
+## Where it stands
+
+Measured on the test PC: RTX 4070 12 GB, i9-13900KF, 16 GB RAM (one stick), 1920x1080,
+Series S settings, DLSS upscaling, ray tracing on. These numbers come from a few sessions on
+5 December 2026, so they are early.
+
+| | |
+|---|---|
+| Rendered by the game | **30 fps** most of the time (the game's own cap); about 25 in the slowest tenth |
+| On screen, with frame generation (AMD FSR, 2x) | **about 60 fps** |
+| Ray tracing | **on** (larp runs the game's ray tracing on the card's ray tracing hardware) |
+| Story progress | chapter 1 beaten (on the earlier VIX-PC build), plus free roam |
+
+### Known problems
+
+| Problem | What we know |
+|---|---|
+| Hitches | The picture sometimes stops for a quarter of a second to a few seconds. The cause isn't confirmed; RAM running out (16 GB, one stick) is the main suspect. Close other programs |
+| Crash ("device removed", exit -2005270523) on NVIDIA cards | NVIDIA's shader memory is 512 MB by default and fills up, for example when flying fast with no-clip. **Fix once:** see [NVIDIA cards](#nvidia-cards-do-this-once) |
+| Crash loading a save from the pause menu | Seen once. The menu's game features now wait while a save loads, until the new player has settled (about 10 seconds). Not yet confirmed in play |
+| Crash on "Kill everyone nearby" | Seen once. It now leaves alone people at the wheel of a car and people not fully loaded in. Not yet confirmed in play |
+| NVIDIA DLSS frame generation | Needs NVIDIA's `nvngx_dlssg.dll`, which isn't set up here; VIX-PC uses AMD's FSR frame generation instead, which works on any card |
+
+**The first start prepares the game's shaders** (a count at the top of the screen, about 60,000).
+It takes a while, happens once, and is kept in your cache folder. Input is held until it
+reaches 100%. Let it finish, and don't start the game twice at once.
+
+## How to play
+
+1. **Get the source.** `git clone` this repository, or download the ZIP. If you download the
+   ZIP, right-click it, open **Properties** and tick **Unblock** before extracting: Windows
+   marks downloaded scripts and won't run them otherwise.
+2. **Install Rust** from [rustup.rs](https://rustup.rs). It offers Visual Studio's C++ build
+   tools if you don't have them; they include the Windows SDK, whose shader compiler (`dxc`)
+   the build uses.
+3. **Double-click `Build VIX-PC.cmd`.** The first build takes 5–15 minutes.
+4. **Double-click `Start VIX-PC.cmd`.** The first time, it asks for your own dump's
+   `game_scarlett_master.exe` and remembers it (in `game-path.txt`).
+
+Your shader cache, the game's saves and the logs go to `%LOCALAPPDATA%\VIX-PC\run` (set
+`VIX_RUN` to put them elsewhere; it can't be inside the source folder). To bring saves over
+from the console or another build, see [docs/setup-and-quickstart.md](docs/setup-and-quickstart.md).
+
+### NVIDIA cards: do this once
+
+NVIDIA's driver gives the game 512 MB for shaders by default, which isn't enough and ends in a
+"device removed" crash. Open PowerShell **as administrator** (right-click Start → Terminal
+(Admin)), go to your VIX-PC folder and run:
+
+```powershell
+.\target\release\larp.exe nv-profile --mb 2048
+```
+
+Use `--mb 1024` on 8 GB cards. Running `.\target\release\larp.exe nv-profile` shows the setting.
+It only changes the driver's profile for the game.
+
+### Frame generation (optional)
+
+AMD FSR frame generation doubles the frames shown (30 to about 60 fps on the test PC), on any
+graphics card. It isn't included here. To use it, download AMD's official, signed
+**FidelityFX SDK** release from AMD's GitHub (`GPUOpen-LibrariesAndSDKs/FidelityFX-SDK`), and copy
+`amd_fidelityfx_loader_dx12.dll` and `amd_fidelityfx_framegeneration_dx12.dll` from its
+`signedbin` folder into `ffx\fg\` in the VIX-PC folder. Without them, frame generation stays
+off and everything else works. **F10** turns it off or on in the game.
+
+### DLSS (optional, NVIDIA RTX cards)
+
+NVIDIA DLSS upscales the picture on the card's Tensor cores. It isn't included here: download
+the official, NVIDIA-signed `nvngx_dlss.dll` from NVIDIA's DLSS repository on GitHub
+(`NVIDIA/DLSS`, in `lib\Windows_x86_64\rel`) and put it in a folder named `dlss` in the VIX-PC
+folder. Upscaling and its quality are in **F10**.
+
+### Let an AI coding assistant build it for you
+
+If you use an AI coding assistant, paste this prompt into it. The assistant
+checks your PC, builds VIX-PC and tells you when it's ready. You still need your own copy of the
+game (version 1.0.2.1). Click the copy button in the corner of the box:
+
+```text
+Build VIX-PC on this Windows PC from its source code: https://github.com/vixworksinc/VIX-PC
+
+Rules:
+- Use only that repository. Do not download prebuilt programs of it from anywhere else.
+- Do not search for or download the game. I use my own copy. If I don't have one, build
+  VIX-PC anyway and tell me what I need.
+- Do not turn off my antivirus, change Windows security settings, or move or delete my files.
+- Ask me before you install anything. If an installer needs a password or asks me to accept
+  terms, let me do that part.
+- Explain what you are doing in short, plain sentences.
+
+Steps:
+1. Check my PC: Windows version, graphics card and its memory, RAM, and free disk space.
+   Make sure there are at least 20 GB free for the build and the game's shader cache.
+2. Read README.md, "Build VIX-PC.cmd", "Start VIX-PC.cmd" and rust-toolchain.toml. Tell me in
+   a few lines what they do, and stop if something looks unsafe.
+3. Check for git, Rust (rustup) and Visual Studio's C++ build tools ("Desktop development
+   with C++", which includes the Windows SDK). Tell me what is missing and install it only
+   after I say yes. Official sources: git-scm.com, rustup.rs, visualstudio.microsoft.com.
+4. Get the source: git clone https://github.com/vixworksinc/VIX-PC
+   Ask me which folder to use. If the folder already exists, do not overwrite it.
+5. Build, from inside the VIX-PC folder:
+   cargo build --locked --release -p larp
+   The first build takes 5-15 minutes, so run it in the background.
+   ("Build VIX-PC.cmd" does the same, but waits for a key press at the end.)
+6. If it fails, show me the first real error, explain it, and fix the cause on my PC.
+   Do not edit the source code without asking me.
+7. Check that target\release\larp.exe exists.
+8. Do not start the game yourself. Tell me how to: double-click "Start VIX-PC.cmd", pick my
+   own game_scarlett_master.exe the first time, and wait for the shader count to finish.
+   If I have an NVIDIA card, show me the one-time "nv-profile" step from the README; I run it
+   myself as administrator.
+9. Tell me about the optional extras in the README (frame generation and DLSS): what each does
+   and the official download it needs. Download them only if I say yes.
+
+Finish with a short summary: what was built, where it is, what was installed, and anything
+that did not work.
+```
+
+## Controls
+
+A controller works as on the console (DualSense, DualShock 4 and Xbox pads).
+
+Keyboard and mouse (VIX-PC's layout; change it in `%LOCALAPPDATA%\VIX-PC\run\controls.ini`):
+
+| Key | Action |
+|---|---|
+| W A S D | move (in a vehicle: gas and brake) |
+| Mouse | look |
+| Left / right mouse | shoot / aim |
+| Shift | sprint |
+| Space | jump, climb (in a vehicle: handbrake) |
+| Caps Lock (or Ctrl) | crouch |
+| Tab (hold) | weapon wheel |
+| R | reload, melee |
+| F | enter or exit a vehicle |
+| Q | cover |
+| E | interact, talk |
+| C | look behind |
+| V | change camera |
+| M | phone |
+| Z | character wheel, minimap |
+| G | throw |
+| Esc / P | pause, map |
+| F10 | larp's settings (picture, frame generation, upscaling, controls) |
+| F9 | performance numbers |
+| F7 | first-person view |
+| Alt+Enter | full screen or window |
+
+## Mod menu
+
+Press **F8** (or **LB + RB** on a controller) to open the menu. While it's open, you can
+still walk, sprint, jump and look around (Menu Settings turns that off). Arrow keys or the
+D-pad move, Enter/A selects, Esc/B goes back. The mouse works too.
+
+| Page | What's in it |
+|---|---|
+| **Player** | god mode, fly (no-clip), teleport to your map marker or 10 m ahead, launch your vehicle, invisible, heal, wanted level, fast run |
+| **Vehicles** | nitro (hold N), bring the nearest vehicle, enter, add a random passenger, repair (yours or every car nearby), hop, flip, boost, spawn vehicles (aircraft spawn in the air with you in them) |
+| **Weapons** | your own set of guns (try them one by one, keep the ones you like, give only those), bullet power, every gun at once, infinite clip, refills, loadouts |
+| **Mayhem** | gang war (your bodyguard squad against 4 armed enemies, both sides starting at once), meteor shower, airstrike on your map marker, black hole, and everything around you, within a radius you pick: kill, pop heads, blow up people or cars, bring everyone to you, launch cars, car rain, explosion ring, hide or show people, timed chaos effects, plus a nuke, lightning, carpet bomb, fireworks, blast trail, chaos mode and quick keys on the number pad |
+| **People** | riot, hands up, set on fire, drunk, attack you, come here, jump, stare, freeze, ghosts, out of their cars |
+| **Car Tricks** | cars that circle you, follow you, float, bounce, shake, drift off without gravity or spin in a tornado; shockwave, launch, freeze, doors, engines |
+| **World** | weather, time, game speed, how many cars and people there are, fast day, lightning storm |
+| **Wardrobe** | outfits, strip (you or everyone nearby) |
+| **Spawners** | save the model of any person or animal near you and spawn it anywhere, bodyguards (armed, follow you and fight), clones, people and props |
+| **Emotes**, **Money**, **Menu Settings** | animations, money, and the menu's own look, size and profiles |
+
+Quick keys, while the menu is closed: **F5** god mode, **F6** fly (WASD to move, Space/Shift up
+and down), **F12** teleport to your map marker, **F4** bring the nearest car.
+
+Good to know:
+
+- **Back up your save** before using Money or Wardrobe.
+- The menu only works on game version 1.0.2.1. Before it hooks the game, it checks the exact
+  bytes of what it patches, and every game function it calls is checked by its ID. On any
+  mismatch it refuses and writes why to `scan.log`, instead of crashing.
+- Its features wait while a save loads, and for about 10 seconds after you appear in the world.
+- Its settings and logs are in `%LOCALAPPDATA%\VIctory\vice-tay-mods\mod-menu`.
+- `VICTORY_MOD_MENU=0` turns the whole menu off.
+
+## More
+
+larp's own guides came along in `docs\`: [setup and saves](docs/setup-and-quickstart.md),
+[troubleshooting and crash codes](docs/troubleshooting-and-crashes.md),
+[controls](docs/controls-and-input.md), [FAQ](docs/faq.md) and
+[every larp.exe command and setting](docs/environment-variables.md). They describe larp's own
+folder layout and launchers; with VIX-PC, `Start VIX-PC.cmd` sets those up for you.
+
+## Problems and logs
+
+Each run writes a log to `%LOCALAPPDATA%\VIX-PC\run\logs`. When something goes wrong, open an
+[issue](https://github.com/vixworksinc/VIX-PC/issues) with that log and your graphics card.
+
+## Credits
+
+VIX-PC builds on the work of many people; the [full credits](docs/credits.md) name every author.
+
+- [gamingwithhomie/larp](https://github.com/gamingwithhomie/larp) and its contributors: the
+  runtime VIX-PC now runs on.
+- [Marvisak/VIctory](https://github.com/Marvisak/VIctory) and its contributors: the loader,
+  console runtime, Direct3D 12 backend and shader recompiler larp grew from.
+- The earlier VIX-PC build and the trees it grew from:
+  [TaynanGT/Vice-Tay](https://github.com/TaynanGT/Vice-Tay), fxceless/victory-fork,
+  avatarmanz/VIctory-7900XTX, codec-d/cool_fox, DexNom/VIctory, Belobug/VIctory-Belobug-AMD,
+  [trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) and others.
+- **FaZeBuns/Leonida-Buns-Menu** (GPL-3.0-or-later): the mod menu and its features
+  (`crates/vix-mods/NOTICE.md` lists what changed).
+- **RAGEngineer**'s native database (MIT): the IDs of the game functions the menu looks up.
+
+## License
+
+[GPL-3.0-or-later](LICENSE), inherited from VIctory and larp. The [asset policy](docs/asset-policy.md)
+records the separate BCPack format tables. VIX-PC is independent of the game's developer and
+publisher, and includes none of its files.

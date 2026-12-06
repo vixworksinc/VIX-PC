@@ -1,0 +1,9 @@
+/target
+**/*.rs.bk
+
+
+# VIX-PC: your game path, the optional DLL folders, logs
+/game-path.txt
+/dlss/
+/ffx/
+/logs/
