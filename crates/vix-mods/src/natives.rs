@@ -86,6 +86,60 @@ pub fn call(
     Some(ret)
 }
 
+thread_local! {
+    /// Where a faulting guarded call resumes (the context captured before it), or null.
+    static RESUME: std::cell::Cell<*mut windows_sys::Win32::System::Diagnostics::Debug::CONTEXT> =
+        const { std::cell::Cell::new(std::ptr::null_mut()) };
+    /// Set when a guarded call faulted.
+    static FAULTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Turns an access violation inside a guarded call on this thread into a return to the
+/// point captured before it; every other exception goes on to the other handlers.
+unsafe extern "system" fn guard_handler(info: *mut windows_sys::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS) -> i32 {
+    const ACCESS_VIOLATION: i32 = 0xC000_0005_u32 as i32;
+    // SAFETY: the system hands a valid record and context.
+    unsafe {
+        if (*(*info).ExceptionRecord).ExceptionCode != ACCESS_VIOLATION {
+            return 0;
+        }
+        let resume = RESUME.try_with(|r| r.replace(std::ptr::null_mut())).unwrap_or(std::ptr::null_mut());
+        if resume.is_null() {
+            return 0;
+        }
+        let _ = FAULTED.try_with(|f| f.set(true));
+        *(*info).ContextRecord = *resume;
+    }
+    -1
+}
+
+/// [`call`], except that a native which faults (reads memory that is not there) does not
+/// take the game down: the call returns `Err` instead. For asking the game questions it
+/// may not expect, such as what kind of weapon an item is.
+#[inline(never)]
+pub fn call_guarded(image: usize, name: &str, args: &mut [u64], ret_count: u32) -> Result<Option<[u64; 4]>, ()> {
+    use windows_sys::Win32::System::Diagnostics::Debug::{AddVectoredExceptionHandler, CONTEXT, RtlCaptureContext};
+    static INSTALLED: OnceLock<()> = OnceLock::new();
+    INSTALLED.get_or_init(|| {
+        // SAFETY: registers a handler that only acts while a guarded call is running.
+        unsafe { AddVectoredExceptionHandler(1, Some(guard_handler)) };
+    });
+    // SAFETY: CONTEXT is plain data; zero is a valid start.
+    let mut resume: Box<CONTEXT> = Box::new(unsafe { std::mem::zeroed() });
+    FAULTED.with(|f| f.set(false));
+    // SAFETY: fills the context with this point's registers. A fault in the call below
+    // comes back here a second time, with FAULTED set.
+    unsafe { RtlCaptureContext(&mut *resume) };
+    // SAFETY: a plain read; volatile so the second arrival here reads it again.
+    if FAULTED.with(|f| unsafe { std::ptr::read_volatile(f.as_ptr()) }) {
+        return Err(());
+    }
+    RESUME.with(|r| r.set(&mut *resume));
+    let ret = call(image, name, args, ret_count);
+    RESUME.with(|r| r.set(std::ptr::null_mut()));
+    Ok(ret)
+}
+
 /// Calls by name, falling back to the recorded RVA when the entry did not
 /// fingerprint (keeps the old behaviour rather than losing the feature).
 pub fn call_or(image: usize, name: &str, rva: usize, args: &mut [u64], ret_count: u32) -> [u64; 4] {
@@ -208,6 +262,44 @@ const BY_ID: &[(&str, u64)] = &[
     ("SCRIPT_THREAD_ITERATOR_RESET", 0x2327_97B2_C6C7_D147),
     ("SCRIPT_THREAD_ITERATOR_GET_NEXT_THREAD_ID", 0x817C_8283_C31C_04E9),
     ("_GET_HASH_OF_THREAD", 0xCA4D_7C2F_8DB3_4762),
+    // Give weapons: which kind each weapon is, so only guns and explosives are handed over.
+    ("IS_WEAPON_VALID", 0xA30C_CB4C_6C83_8EE9),
+    ("IS_WEAPON_A_GUN", 0x1142_46A2_8FA4_1D68),
+    ("IS_WEAPON_MELEE_WEAPON", 0x2BDF_BF25_6A6C_7C23),
+    ("IS_WEAPON_PISTOL", 0xCE11_2549_2239_B0A1),
+    ("IS_WEAPON_REVOLVER", 0xA57D_CD44_3DED_0E2F),
+    ("IS_WEAPON_RIFLE", 0x8140_3BDF_F57D_CE84),
+    ("IS_WEAPON_SHOTGUN", 0xB131_6A2A_38AC_79E8),
+    ("IS_WEAPON_REPEATER", 0x4FF5_6462_2CF5_23FA),
+    ("_IS_WEAPON_SNIPER", 0x7BFB_8D1A_9529_9AB7),
+    ("_IS_WEAPON_THROWABLE", 0xED25_7DEE_CF18_3E94),
+    ("_IS_WEAPON_KIT", 0x57AB_0704_9545_284F),
+    ("_IS_WEAPON_BINOCULARS", 0x895E_AD20_37AC_DCF1),
+    ("GET_WEAPONTYPE_GROUP", 0xAE66_00DA_1235_EB35),
+    // Bodyguards: who is fighting the player, and no running away.
+    ("IS_PED_IN_COMBAT", 0x9959_D871_B7A6_0E03),
+    ("SET_PED_FLEE_ATTRIBUTES", 0x8371_2836_8F5D_2EEC),
+    ("SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", 0x9268_240B_6075_56B2),
+    ("SET_PED_COMBAT_MOVEMENT", 0x6504_2FA8_B263_5EFF),
+    // Physics gun: where the grab point is on the body, and a pull at that point.
+    ("GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS", 0xD365_1963_B683_94E5),
+    ("GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", 0x4F1E_D7B7_E766_0CD7),
+    ("APPLY_FORCE_TO_ENTITY", 0xCCC0_F63B_0EA1_70A2),
+    // Physics gun on living people: free to go limp by the game's own falling.
+    ("CLEAR_RAGDOLL_BLOCKING_FLAGS", 0x302F_F5B4_2792_EFE0),
+    // More fun (found in the game's own list, 2026-12-06).
+    ("SET_GRAVITY_LEVEL", 0x469B_4D71_49A5_CD26),
+    ("SET_RAIN", 0xD97C_F029_E6C2_03FA),
+    ("SET_WIND_SPEED", 0x23FB_5660_2FF3_D27D),
+    ("SET_PED_GRAVITY", 0x4952_69F5_600B_B849),
+    ("SET_VEHICLE_CHEAT_POWER_INCREASE", 0xAD41_E5E7_3182_066B),
+    ("SET_WHEELIE_ENABLED", 0x8FB5_0530_6D7A_104C),
+    ("SET_VEHICLE_TYRE_BURST", 0x7EBE_F0D1_E7E8_8C8D),
+    ("SET_ALLOW_VEHICLE_EXPLODES_ON_CONTACT", 0x1282_1C60_72CD_CF5F),
+    // Teleport to the mission objective: the blips on the map.
+    ("DOES_BLIP_EXIST", 0xBF7F_4C4E_327D_05E8),
+    ("GET_BLIP_COORDS", 0x6842_59FC_DFE3_CE68),
+    ("GET_BLIP_FROM_ENTITY", 0x4292_902F_92D3_BE57),
 ];
 
 /// The image's executable sections, as (start, end) addresses.

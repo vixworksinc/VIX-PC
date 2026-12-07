@@ -3007,6 +3007,8 @@ pub(crate) fn make_bodyguard(image: usize, guard: [u64; 2]) -> String {
     if is_bound("SET_PED_COMBAT_ABILITY") {
         call(image, "SET_PED_COMBAT_ABILITY", &mut [guard[0], guard[1], 2], 0);
     }
+    // Fights instead of fleeing, from the start.
+    crate::extras::ready_to_fight(image, guard);
     crate::scan::log(&format!(
         "bodyguard: {:016x}:{:016x} put in group {:#x}:{:#x}",
         guard[0], guard[1], group[0], group[1]

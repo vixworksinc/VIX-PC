@@ -338,6 +338,25 @@ fn every_rebound_stride_table_lives_until_the_list_is_released() {
     for heap in &heaps {
         assert!(!list.kept_for_test(heap.host().unwrap().strides_buffer().unwrap()));
     }
+    let host_pointers: Vec<usize> = heaps
+        .iter()
+        .map(|heap| std::ptr::from_ref(heap.host().unwrap()) as usize)
+        .collect();
+    {
+        let mut guard = HEAP_PICKS.lock().unwrap_or_else(|e| e.into_inner());
+        let picks = guard.get_or_insert_with(Default::default);
+        for &at in &host_pointers {
+            picks.entry(at).or_insert_with(Picks::default);
+        }
+    }
+    drop(heaps);
+    let guard = HEAP_PICKS.lock().unwrap_or_else(|e| e.into_inner());
+    for &at in &host_pointers {
+        assert!(
+            !guard.as_ref().is_some_and(|picks| picks.contains_key(&at)),
+            "a destroyed heap's picks must go"
+        );
+    }
 }
 
 /// What one title list has set, and what its host list was last given.
@@ -447,7 +466,10 @@ pub(crate) struct State {
     /// its array (`crate::tablefill`): a persistent table is bound again
     /// at whatever slot with no fill, and its list stands while nothing
     /// wrote into it.
-    persistent: Vec<Box<Built>>,
+    persistent: crate::host::FastMap<u32, Box<Built>>,
+    /// Recycled [`Built`] allocations for [`State::persistent`], capped so
+    /// idle lists do not retain per-table scratch buffers indefinitely.
+    built_pool: Vec<Box<Built>>,
     /// What stands in a list's place while [`State::stand`] has it: a list
     /// is taken out and put back by its pointer, at every bind of a table.
     lent: Option<Box<Built>>,
@@ -825,13 +847,24 @@ impl State {
         self.root_uav_slots.clear();
         // The lists name the slots given back: built again at their next
         // bind (the tables stay described).
-        self.table_slots.iter_mut().flatten().for_each(|s| s.built.made = false);
-        self.persistent.iter_mut().for_each(|b| b.made = false);
+        self.table_slots.iter_mut().flatten().for_each(|s| s.built.reuse());
+        for (_, mut b) in self.persistent.drain() {
+            b.reuse();
+            if self.built_pool.len() < BUILT_POOL_MOST {
+                self.built_pool.push(b);
+            }
+        }
+        crate::host::Reuse::reuse(&mut self.persistent);
         self.singles.1.clear();
         self.list_views.clear();
         self.tables_gone = true;
     }
 }
+
+/// A table slot index. `tablefill::INDEX` is the complete index field in
+/// an entry, so the byte-slot lists need no wider integer.
+type TableSlot = u16;
+const _: () = assert!(crate::tablefill::INDEX <= TableSlot::MAX as u32);
 
 /// A view table's list of host view slots ([`State::table_lists`]): a word
 /// per slot of the table, the slot its entry's record names
@@ -929,7 +962,7 @@ struct Built {
     /// ([`bytes_word`]): a stage whose program takes one as a slot alone
     /// reads a view of them at it, in a list of its own
     /// ([`State::stage_lists`]).
-    bytes: Vec<u32>,
+    bytes: Vec<TableSlot>,
     /// Where its words lie: the scratch chunk (its buffer, as a number) and
     /// the byte offset there.
     chunk: usize,
@@ -945,7 +978,7 @@ struct Built {
     /// The entries and the bytes' slots of the list before, while a build
     /// reads them (kept for their room).
     before: Vec<u32>,
-    before_bytes: Vec<u32>,
+    before_bytes: Vec<TableSlot>,
     /// During the bind that built the list from the list before: the
     /// entries the build found anew, a bit by the entry's slot of the table
     /// (their work was done by the build; the carried ones' is owed work).
@@ -993,11 +1026,43 @@ struct SlotTable {
     built: Box<Built>,
 }
 
+/// Max capacity kept per vector inside a [`Built`] across list resets.
+const BUILT_KEEP_BYTES: usize = 4 << 10;
+/// Max recycled [`Built`] boxes kept per idle [`State`].
+const BUILT_POOL_MOST: usize = 8;
+
+fn reuse_built_vec<T>(v: &mut Vec<T>) {
+    if v.capacity().saturating_mul(std::mem::size_of::<T>()) > BUILT_KEEP_BYTES {
+        *v = Vec::new();
+    } else {
+        v.clear();
+    }
+}
+
+impl Built {
+    /// Empties the built list and drops oversized per-vector capacities so
+    /// idle command lists do not retain megabytes of descriptor-table scratch.
+    fn reuse(&mut self) {
+        self.made = false;
+        self.prior = false;
+        self.owed = 0;
+        reuse_built_vec(&mut self.entries);
+        reuse_built_vec(&mut self.owing);
+        reuse_built_vec(&mut self.at);
+        reuse_built_vec(&mut self.words);
+        reuse_built_vec(&mut self.bytes);
+        reuse_built_vec(&mut self.records);
+        reuse_built_vec(&mut self.before);
+        reuse_built_vec(&mut self.before_bytes);
+        reuse_built_vec(&mut self.found);
+    }
+}
+
 impl SlotTable {
     fn forget(&mut self) {
         self.table = 0;
         self.described = Described::None;
-        self.built.made = false;
+        self.built.reuse();
     }
 }
 
@@ -1656,6 +1721,33 @@ struct Span {
     to: std::collections::BTreeMap<u64, u32>,
 }
 
+/// Per host view heap: what each slot's buffer view reads, kept from pass to
+/// pass ([`Picks`]). A heap's entry is dropped with the heap
+/// ([`forget_heap`]). Without that, entries for destroyed heaps outlive them
+/// for the run, and a recycled `HostHeap` address would reuse stale passes,
+/// slots, spans and copies — the stale state is the worse half of the bug.
+static HEAP_PICKS: std::sync::Mutex<Option<std::collections::HashMap<usize, Picks>>> =
+    std::sync::Mutex::new(None);
+
+/// Drops the per-heap buffer-view cache when a title descriptor heap's
+/// `HostHeap` is destroyed (`crate::descriptor::Heap::drop`).
+pub(crate) fn forget_heap(host: &crate::descriptor::host::HostHeap) {
+    forget_heap_at(std::ptr::from_ref(host) as usize);
+}
+
+/// [`forget_heap`] by the address `heap_buffers` keys `Picks` by.
+fn forget_heap_at(host_ptr: usize) {
+    // Take the entry out under the lock and drop it after: a large view
+    // heap's `Picks` holds tens of thousands of entries and `Arc<Shadow>`s,
+    // and every recording thread passes through this mutex.
+    let gone = HEAP_PICKS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+        .and_then(|kept| kept.remove(&host_ptr));
+    drop(gone);
+}
+
 impl Picks {
     fn take(&mut self, slot: u32) -> Option<Picked> {
         let was = self.slots.remove(&slot)?;
@@ -2058,7 +2150,8 @@ impl State {
             root_uav_slots,
             table_slots,
             persistent,
-            lent: _,
+            built_pool,
+            lent,
             singles,
             list_views,
             tables_gone,
@@ -2115,9 +2208,18 @@ impl State {
         live.end();
         seen.clear();
         root_uav_slots.reuse();
-        // (Kept with their vectors' room: a list reset forgets them.)
+        // (Kept with bounded vectors' room: a list reset forgets them.)
         table_slots.iter_mut().flatten().for_each(SlotTable::forget);
-        persistent.iter_mut().for_each(|b| b.made = false);
+        for (_, mut b) in persistent.drain() {
+            b.reuse();
+            if built_pool.len() < BUILT_POOL_MOST {
+                built_pool.push(b);
+            }
+        }
+        persistent.reuse();
+        if let Some(b) = lent.as_mut() {
+            b.reuse();
+        }
         singles.0 = 0;
         singles.1.reuse();
         list_views.reuse();
@@ -2128,7 +2230,7 @@ impl State {
         memo.clear();
         *input_vertex = None;
         *input_index = None;
-        input_copies.clear();
+        input_copies.reuse();
     }
 
     /// The list handed `[at, at + len)` out to the title (`list.rs`,
@@ -2661,7 +2763,9 @@ impl State {
         if kind == USER_VIEW_BIAS {
             // ([`view_bias`]; a bind takes it with the list's memo,
             // `State::bind`.)
-            return view_bias(self.roots_ref(compute), &self.upload_blocks, slot, |a| crate::shadow::find(a, 1));
+            return view_bias(self.roots_ref(compute), &self.upload_blocks, slot, |a| {
+                crate::descriptor::host::find_in_list(a, 1)
+            });
         }
         if kind.wrapping_sub(larp_shader::emit::sites::USER_RTAS) < u32::from(larp_shader::emit::sites::RTAS_VIEWS) {
             // The host structure view a ray query traces (`bind` binds it); the shader
@@ -2930,6 +3034,10 @@ impl State {
     /// could not be given a view.
     pub(crate) fn bind(&mut self, list: &HostList, p: &HostPipeline, compute: bool) -> bool {
         let _zone = larp_tracy::zone_fine!("draw: bind (pipeline, roots, tables)");
+        // Scope thread-local weak shadow lookups (`descriptor::host::find_in_list`)
+        // to this list while binding this draw/dispatch (zero TLS traffic when off).
+        let _memo = crate::descriptor::host::copy_memo()
+            .then(|| crate::descriptor::host::memo_scope(std::ptr::from_ref(list) as usize));
         // The pass that gave a depth plane what shaders wrote to its twin
         // (`HostList::twin_out`) left the list with state of its own.
         if list.pass_state_left() {
@@ -2947,16 +3055,21 @@ impl State {
         // Heaps first: a root signature with directly indexed heaps must be
         // set after them.
         if self.host_heaps != self.heaps {
-            let heaps: Vec<Option<ID3D12DescriptorHeap>> = self
-                .heaps
-                .iter()
-                .filter(|&&h| h != 0)
-                .filter_map(|&h| crate::descriptor::heap(h as This).host())
-                .map(|h| Some(h.heap.clone()))
-                .collect();
-            heaps.iter().flatten().for_each(|h| list.keep(h));
+            let mut heaps: [Option<ID3D12DescriptorHeap>; 2] = [None, None];
+            let mut n = 0usize;
+            for &h in &self.heaps {
+                if h != 0
+                    && let Some(host_heap) = crate::descriptor::heap(h as This).host()
+                {
+                    list.keep(&host_heap.heap);
+                    if n < heaps.len() {
+                        heaps[n] = Some(host_heap.heap.clone());
+                        n += 1;
+                    }
+                }
+            }
             // SAFETY: an open list and shader-visible heaps.
-            unsafe { l.SetDescriptorHeaps(&heaps) };
+            unsafe { l.SetDescriptorHeaps(&heaps[..n]) };
             self.host_heaps = self.heaps;
             self.host_roots = [0; 2];
         }
@@ -3250,7 +3363,7 @@ impl State {
     fn root_uav(&mut self, list: &HostList, address: Option<u64>, param: u32, compute: bool, writes: bool) -> bool {
         const UNORDERED: i32 = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0;
         let find = |a: u64| {
-            let s = crate::shadow::find(a, 1)?;
+            let s = crate::descriptor::host::find_in_list(a, 1)?;
             let flags = s.host_shape().1;
             if flags.0 & UNORDERED == 0 {
                 once!("root UAV: of a buffer whose host copy shaders cannot write");
@@ -3488,8 +3601,7 @@ impl State {
         // copies of its memory changed (`descriptor::stage::changes_in`).
         // At a heap's first pass, and after more releases or changes than
         // their logs keep, it looks at all of them.
-        static KEPT: std::sync::Mutex<Option<std::collections::HashMap<usize, Picks>>> = std::sync::Mutex::new(None);
-        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut kept = HEAP_PICKS.lock().unwrap_or_else(|e| e.into_inner());
         let picks = kept
             .get_or_insert_with(Default::default)
             .entry(std::ptr::from_ref(host) as usize)
@@ -3665,7 +3777,6 @@ impl State {
             .filter_map(|span| Some((span.shadow.clone(), *span.from.keys().next()?, *span.to.keys().next_back()?)))
             .collect();
         drop(kept);
-        let bytes: u64 = spans.iter().map(|s| s.2 - s.1).sum();
         // Memory that is not write-watched is copied whole by every refresh.
         // It was once refreshed only every 120 frames (unmapped pages read
         // one by one cost 14 GB a frame in one run, before they were
@@ -3705,7 +3816,7 @@ impl State {
                 slots = slots.len(),
                 views,
                 copies = spans.len(),
-                mb = bytes >> 20,
+                mb = spans.iter().map(|s| s.2 - s.1).sum::<u64>() >> 20,
                 ms = started.elapsed().as_millis(),
                 "buffer views picked by index: those of the heap made ready"
             );
@@ -5030,9 +5141,9 @@ impl State {
                 .iter()
                 .filter(|&&k| {
                     let slot = table_plan.slot_bits.get(k as usize / 64).is_some_and(|w| w & 1 << (k % 64) != 0);
-                    (table_plan.every_slot || slot) && reads.has(k)
+                    (table_plan.every_slot || slot) && reads.has(u32::from(k))
                 })
-                .filter_map(|&k| Some((k, entry_kind(*built.entries.get(usize::from(*built.at.get(k as usize)?).checked_sub(1)?)?))))
+                .filter_map(|&k| Some((u32::from(k), entry_kind(*built.entries.get(usize::from(*built.at.get(k as usize)?).checked_sub(1)?)?))))
                 .collect();
             if twins.is_empty() && viewed.is_empty() && reach as usize <= len {
                 starts.push(Placed { slot, source: Source::Table(at), len, chunk: built.chunk, offset: built.offset });
@@ -5270,13 +5381,14 @@ impl State {
             for i in 0..built.entries.len() {
                 let e = built.entries[i];
                 let k = e & tablefill::INDEX;
+                let slot = k as TableSlot;
                 // SAFETY: an entry of the table in the view heap, 32 bytes.
                 let record = title(k).map(|_| unsafe { (handle(k) as *const [u64; 4]).read_unaligned() });
                 // The entry of the list before, if its word was found from
                 // this very record; and whether its word names bytes by
                 // their place (the slots of those are in the entries' order).
                 let before = (from_before && record.is_some() && built.records[i] == record).then(|| built.before[i]);
-                let was_bytes = from_before && built.before_bytes.get(next_bytes) == Some(&k);
+                let was_bytes = from_before && built.before_bytes.get(next_bytes) == Some(&slot);
                 next_bytes += usize::from(was_bytes);
                 // Carried: a staged view's slot or the null slot, bytes'
                 // place, the place of constants the card reads in place.
@@ -5295,7 +5407,7 @@ impl State {
                             _ => old,
                         };
                         if was_bytes {
-                            built.bytes.push(k);
+                            built.bytes.push(slot);
                         }
                         carried += 1;
                         continue;
@@ -5311,7 +5423,7 @@ impl State {
                 }
                 let entry = match title(k).and_then(|_| bytes_word(list, host, handle(k))) {
                     Some(word) => {
-                        built.bytes.push(k);
+                        built.bytes.push(slot);
                         Entry { word, owed: false, lasts: Lasts::List, own: Own::Place }
                     }
                     None => {
@@ -5353,7 +5465,7 @@ impl State {
             for e in &mut built.entries {
                 let k = *e & tablefill::INDEX;
                 // (Bytes named by their place lie there for the run.)
-                if built.bytes.contains(&k) {
+                if built.bytes.contains(&(k as TableSlot)) {
                     continue;
                 }
                 let word = &mut built.words[k as usize];
@@ -5563,11 +5675,8 @@ impl State {
         match at {
             At::Slot(slot) => &mut self.table_slots[usize::from(compute)][usize::from(slot)].built,
             At::Persistent(i) => {
-                let i = i as usize;
-                if self.persistent.len() <= i {
-                    self.persistent.resize_with(i + 1, Box::default);
-                }
-                &mut self.persistent[i]
+                let pool = &mut self.built_pool;
+                self.persistent.entry(i).or_insert_with(|| pool.pop().unwrap_or_default())
             }
         }
     }
@@ -5576,7 +5685,7 @@ impl State {
     fn built_ref(&self, compute: bool, at: At) -> &Built {
         match at {
             At::Slot(slot) => &self.table_slots[usize::from(compute)][usize::from(slot)].built,
-            At::Persistent(i) => &self.persistent[i as usize],
+            At::Persistent(i) => &self.persistent[&i],
         }
     }
 
@@ -7334,5 +7443,30 @@ pub(crate) fn depth_bounds(list: &HostList, min: f32, max: f32) {
     {
         // SAFETY: an open list on a device that supports depth bounds.
         unsafe { l1.OMSetDepthBounds(min, max) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forgetting_a_heap_drops_only_that_heaps_picks() {
+        let (gone, kept) = (usize::MAX - 1, usize::MAX - 2);
+        {
+            let mut guard = HEAP_PICKS.lock().unwrap_or_else(|e| e.into_inner());
+            let picks = guard.get_or_insert_with(Default::default);
+            picks.insert(gone, Picks::default());
+            picks.insert(kept, Picks::default());
+        }
+
+        forget_heap_at(gone);
+
+        let guard = HEAP_PICKS.lock().unwrap_or_else(|e| e.into_inner());
+        let picks = guard.as_ref().expect("the cache is made");
+        assert!(!picks.contains_key(&gone), "the destroyed heap's picks must go");
+        assert!(picks.contains_key(&kept), "another heap's picks must stay");
+        drop(guard);
+        forget_heap_at(kept);
     }
 }

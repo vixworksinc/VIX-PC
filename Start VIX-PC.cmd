@@ -63,6 +63,8 @@ rem The game at 30 frames a second, always (frame generation shows 60): VIX_FPS_
 if not defined VIX_FPS_CAP set "VIX_FPS_CAP=30"
 set "LARP_DISPLAY_MODE=windowed"
 set "LARP_PRELOAD_THREADS=high"
+rem The game's audio memory kept in RAM, so the sound does not crackle when the PC's memory is full.
+set "LARP_AUDIO_LOCK=1"
 
 echo Starting VIX-PC (Series S: 1080p picture, DLSS, frame generation 2x)...
 echo In game: F8 = mod menu, F10 = settings, F9 = overlay, F7 = first person, F11 or Alt+Enter = fullscreen or window

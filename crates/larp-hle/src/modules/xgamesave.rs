@@ -799,6 +799,7 @@ extern "system" fn read_blobs(
     size: usize,
     out: *mut u8,
 ) -> HRESULT {
+    trace("read_blobs", "", size);
     let Some(c) = get(container) else {
         return E_INVALIDARG;
     };
@@ -826,6 +827,10 @@ extern "system" fn read_async(
     count: u32,
     block: *mut AsyncBlock,
 ) -> HRESULT {
+    trace("read_async", "", 0);
+    if super::saveedit::on() {
+        super::saveedit::install();
+    }
     let result = match get(container) {
         Some(c) => read(c, names(blob_names, count)).map(|blobs| layout(&blobs, 0)),
         None => Err(E_INVALIDARG),
@@ -839,6 +844,7 @@ extern "system" fn read_result(
     out: *mut u8,
     count: *mut u32,
 ) -> HRESULT {
+    trace("read_result", "", size);
     let mut used = 0;
     let hr = xasync::XAsyncGetResult(block, (&raw const READ).cast(), size, out.cast(), &mut used);
     // The documented error for a small buffer; the result stays for a
@@ -862,6 +868,17 @@ extern "system" fn read_result(
             unsafe {
                 let p = out.add(i * BLOB + field).cast::<usize>();
                 p.write_unaligned(p.read_unaligned() + out as usize);
+            }
+        }
+    }
+    if super::saveprobe::on() {
+        for i in 0..blobs {
+            // SAFETY: the blob array just fixed up: size at 8, data at 16.
+            let (size, data) = unsafe {
+                (out.add(i * BLOB + 8).cast::<u32>().read_unaligned() as usize, out.add(i * BLOB + 16).cast::<usize>().read_unaligned())
+            };
+            if size > 100_000 {
+                super::saveprobe::arm(data, size, format!("save blob of {size} bytes"));
             }
         }
     }
@@ -891,6 +908,21 @@ extern "system" fn close_update(_: This, update: *mut Update) {
     take(update);
 }
 
+/// `LARP_SAVE_TRACE=1`: where in the title a save blob is written or read from (its
+/// return addresses), to find the title's own save code.
+fn trace(what: &str, name: &str, size: usize) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var_os("LARP_SAVE_TRACE").is_some_and(|v| v == "1")) {
+        return;
+    }
+    use windows_sys::Win32::System::Diagnostics::Debug::RtlCaptureStackBackTrace;
+    let mut frames = [std::ptr::null_mut(); 48];
+    // SAFETY: fills at most `frames.len()` return addresses.
+    let n = unsafe { RtlCaptureStackBackTrace(1, frames.len() as u32, frames.as_mut_ptr(), std::ptr::null_mut()) };
+    let stack: Vec<_> = frames[..usize::from(n)].iter().map(|&f| larp_loader::locate(f as usize)).collect();
+    tracing::info!(what, name, size, stack = %stack.join(" < "), "save trace");
+}
+
 extern "system" fn write_blob(
     _: This,
     update: *mut Update,
@@ -898,6 +930,7 @@ extern "system" fn write_blob(
     data: *const u8,
     size: usize,
 ) -> HRESULT {
+    trace("write", &text(name).unwrap_or_default(), size);
     // SAFETY: a handle we gave out; the title does not use it concurrently.
     let (Some(update), Some(name)) = (unsafe { update.as_mut() }, text(name)) else {
         return E_INVALIDARG;

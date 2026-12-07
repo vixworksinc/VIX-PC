@@ -10,6 +10,10 @@ ported from **Leonida-Buns-Menu**:
   repository (see `LICENSE` at the root). Upstream's copyright notices stay
   with the code taken from it; the changes are this repository's, also under
   GPL-3.0-or-later.
+- Changes and additions: **VIX LABS** (the port to larp, the menu's layout,
+  and the features added since, among them the physics gun, the objective
+  teleport, bodyguards that fight, weapon giving and the fun rows in
+  `src/gadgets.rs`).
 
 ## Taken
 

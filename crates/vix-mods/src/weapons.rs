@@ -156,6 +156,9 @@ static SCAN: Mutex<Option<CollectionScan>> = Mutex::new(None);
 
 /// A pending read-back after the trainer-style item grants.
 static ITEM_CHECK: Mutex<Option<(Instant, Vec<u32>)>> = Mutex::new(None);
+/// The gun put in the player's hands after a give (the rifle, else the shotgun): never
+/// a melee weapon, which the game would not let go of.
+static EQUIP_AFTER: Mutex<Option<u32>> = Mutex::new(None);
 /// How long the engine needs before a handed-over loadout is readable.
 const SCAN_STEP: Duration = Duration::from_millis(3500);
 
@@ -748,12 +751,19 @@ fn give_items(image: usize, thread: usize) -> String {
         return "no player ped yet".to_owned();
     };
     let before = present_weapon_hashes(image);
+    let (wanted, summary, equip) = match pick_loadout(image) {
+        Ok(pick) => pick,
+        Err(why) => return why,
+    };
+    if let Ok(mut slot) = EQUIP_AFTER.lock() {
+        *slot = equip;
+    }
     // The async item native through the script-VM wrapper: this is the form
     // that actually granted weapons (6 -> 22 owned). The inventory transaction
     // route did not.
     let mut queued = 0usize;
     let mut last_err = String::new();
-    for &weapon in KNOWN_WEAPONS {
+    for &weapon in &wanted {
         match crate::scriptvm::give_item_to_ped(image, thread, guid, weapon, 1) {
             Ok(_) => queued += 1,
             Err(err) => {
@@ -763,8 +773,8 @@ fn give_items(image: usize, thread: usize) -> String {
         }
     }
     crate::scan::log(&format!(
-        "weapons: item give queued {queued} of {} tasks{}",
-        KNOWN_WEAPONS.len(),
+        "weapons: item give queued {queued} of {} tasks ({summary}){}",
+        wanted.len(),
         if last_err.is_empty() {
             String::new()
         } else {
@@ -774,7 +784,115 @@ fn give_items(image: usize, thread: usize) -> String {
     if let Ok(mut slot) = ITEM_CHECK.lock() {
         *slot = Some((Instant::now() + Duration::from_secs(5), before));
     }
-    format!("queued {queued} weapon items — checking ownership in 5 s")
+    format!("giving {summary} — in your hands in 5 s")
+}
+
+fn joaat(name: &str) -> u32 {
+    let mut h = 0u32;
+    for c in name.bytes() {
+        h = h.wrapping_add(u32::from(c.to_ascii_lowercase()));
+        h = h.wrapping_add(h << 10);
+        h ^= h >> 6;
+    }
+    h = h.wrapping_add(h << 3);
+    h ^= h >> 11;
+    h.wrapping_add(h << 15)
+}
+
+/// The weapons the give button hands over, asked of the game itself weapon by weapon
+/// (`IS_WEAPON_PISTOL`, `IS_WEAPON_SHOTGUN`, ... and the weapon's group): every pistol
+/// and revolver, one shotgun, one assault rifle, one SMG and every explosive. No melee
+/// weapon, no sniper, no tool. Also the gun to hold afterwards (the rifle, else the
+/// shotgun, else a pistol). Every weapon's answers are logged once, so a wrong pick shows.
+fn pick_loadout(image: usize) -> Result<(Vec<u32>, String, Option<u32>), String> {
+    use crate::natives::is_bound;
+    for name in ["IS_WEAPON_PISTOL", "IS_WEAPON_SHOTGUN", "IS_WEAPON_MELEE_WEAPON", "_IS_WEAPON_THROWABLE"] {
+        if !is_bound(name) {
+            return Err(format!("give weapons: {name} was not found in this build, so nothing was given"));
+        }
+    }
+    // Some of these checks fault on some of the items in the list (the shotgun check took
+    // the game down, 2026-12-06): each is asked through the guarded call, and a fault counts
+    // as "no" for that weapon.
+    let faults = std::cell::RefCell::new(Vec::<String>::new());
+    let ask = |name: &str, weapon: u32| -> Option<u64> {
+        if !is_bound(name) {
+            return None;
+        }
+        match crate::natives::call_guarded(image, name, &mut [u64::from(weapon)], 1) {
+            Ok(r) => r.map(|r| r[0]),
+            Err(()) => {
+                faults.borrow_mut().push(format!("{name}({weapon:08X})"));
+                None
+            }
+        }
+    };
+    let is = |name: &str, weapon: u32| -> bool {
+        ask(name, weapon).is_some_and(|r| r & 0xFF != 0)
+    };
+    let group_of = |weapon: u32| -> u32 { ask("GET_WEAPONTYPE_GROUP", weapon).map_or(0, |r| r as u32) };
+    let (g_smg, g_rifle, g_heavy, g_thrown, g_shotgun) =
+        (joaat("GROUP_SMG"), joaat("GROUP_RIFLE"), joaat("GROUP_HEAVY"), joaat("GROUP_THROWN"), joaat("GROUP_SHOTGUN"));
+    let mut pistols = Vec::new();
+    let mut shotguns = Vec::new();
+    let mut rifles: Vec<(bool, u32)> = Vec::new();
+    let mut smgs: Vec<(bool, u32)> = Vec::new();
+    let mut explosives = Vec::new();
+    let mut seen = Vec::new();
+    for &w in KNOWN_WEAPONS {
+        if is_bound("IS_WEAPON_VALID") && !is("IS_WEAPON_VALID", w) {
+            seen.push(format!("{w:08X}:invalid"));
+            continue;
+        }
+        let group = group_of(w);
+        let kind = if is("IS_WEAPON_MELEE_WEAPON", w) || is("_IS_WEAPON_KIT", w) || is("_IS_WEAPON_BINOCULARS", w) {
+            "skip"
+        } else if is("_IS_WEAPON_THROWABLE", w) || group == g_heavy || group == g_thrown {
+            explosives.push(w);
+            "explosive"
+        } else if is("IS_WEAPON_PISTOL", w) || is("IS_WEAPON_REVOLVER", w) {
+            pistols.push(w);
+            "pistol"
+        } else if group == g_shotgun || is("IS_WEAPON_SHOTGUN", w) {
+            shotguns.push(w);
+            "shotgun"
+        } else if is("_IS_WEAPON_SNIPER", w) || is("IS_WEAPON_REPEATER", w) {
+            "skip"
+        } else if group == g_rifle || is("IS_WEAPON_RIFLE", w) {
+            rifles.push((group == g_rifle, w));
+            "rifle"
+        } else if group == g_smg || is("IS_WEAPON_A_GUN", w) {
+            smgs.push((group == g_smg, w));
+            "smg"
+        } else {
+            "skip"
+        };
+        seen.push(format!("{w:08X}:{kind}:g{group:08X}"));
+    }
+    crate::scan::log(&format!("weapons: kinds [{}]; faulted (counted as no): [{}]", seen.join(" "), faults.borrow().join(" ")));
+    // The one rifle and SMG: one the game files under that group first.
+    let best = |list: &[(bool, u32)]| list.iter().find(|c| c.0).or(list.first()).map(|c| c.1);
+    let rifle = best(&rifles);
+    let smg = best(&smgs);
+    let shotgun = shotguns.first().copied();
+    let mut wanted: Vec<u32> = Vec::new();
+    wanted.extend(shotgun);
+    wanted.extend(pistols.iter().copied());
+    wanted.extend(rifle);
+    wanted.extend(smg);
+    wanted.extend(explosives.iter().copied());
+    if wanted.is_empty() {
+        return Err("give weapons: the game named none of its weapons a gun or an explosive".to_owned());
+    }
+    let summary = format!(
+        "{} shotgun, {} pistols, {} rifle, {} SMG, {} explosives",
+        usize::from(shotgun.is_some()),
+        pistols.len(),
+        usize::from(rifle.is_some()),
+        usize::from(smg.is_some()),
+        explosives.len()
+    );
+    Ok((wanted, summary, rifle.or(shotgun).or(smg).or(pistols.first().copied())))
 }
 
 fn step_item_check(image: usize) {
@@ -820,7 +938,10 @@ fn step_item_check(image: usize) {
         }
         crate::scan::log(&format!("weapons: ammo set to 9999 for {} ammo types", types.len()));
     }
-    if let Some(&weapon) = new.first() {
+    // The gun picked at give time (never a melee weapon: one equipped this way could not
+    // be dropped or put away).
+    let equip = EQUIP_AFTER.lock().ok().and_then(|mut s| s.take()).filter(|w| after.contains(w));
+    if let Some(weapon) = equip {
         let mut args = [guid[0], guid[1], u64::from(weapon), 1, 0, 0, 0, 4];
         invoke_slots(image, SET_CURRENT_WEAPON_RVA, &mut args, 0);
         let mut best = [guid[0], guid[1], 0, 1];
@@ -839,7 +960,7 @@ fn step_item_check(image: usize) {
         menu::set_readout("weapons.status", msg.clone());
         notify(msg);
     } else {
-        let msg = format!("item give left {} weapons owned — no new item", after.len());
+        let msg = format!("weapons: {} owned ({} new)", after.len(), new.len());
         menu::set_readout("weapons.status", msg.clone());
         notify(msg);
     }

@@ -73,6 +73,7 @@ const PLAYER: &[Entry] = &[
 
 const TELEPORT: &[Entry] = &[
     A("extras.chaos.teleport"),
+    A("extras.tp.objective"),
     A("more.tp.waypoint.off"),
     A("extras.tp.forward"),
     C("more.tp.step"),
@@ -99,6 +100,8 @@ const VEHICLES: &[Entry] = &[
     A("extras.vehicle.flip"),
     A("extras.vehicle.boost"),
     T("extras.nitro"),
+    C("fun4.carpower"),
+    T("fun4.wheelie"),
     A("extras.car.hop"),
     A("more.veh.stop"),
     T("tricks.cruise"),
@@ -137,6 +140,8 @@ const VEHICLES: &[Entry] = &[
     A("extras.cars.launch"),
     A("extras.cars.rain"),
     A("extras.cars.explode"),
+    A("fun4.tyres"),
+    A("fun4.touchboom"),
     A("fun.cars.go"),
     A("fun.cars.back"),
     A("fun.cars.freeze"),
@@ -167,18 +172,19 @@ const WORLD: &[Entry] = &[
     C("extras.timescale"),
     A("extras.timescale.apply"),
     T("extras.timescale.hold"),
-    T("fun.fastday"),
-    T("fun.storm"),
     C("fun.traffic"),
     C("fun.people"),
     T("more.nocops"),
     T("more.notrains"),
     T("more.noboats"),
     T("more.flee"),
+    C("fun4.gravity"),
     // Hurting people
     C("extras.radius"),
     A("extras.peds.kill"),
     A("extras.explode.peds"),
+    A("extras.dismember"),
+    C("extras.dismember.how"),
     A("extras.pop.heads"),
     A("extras.pop.cycle"),
     R("extras.pop.weapon"),
@@ -247,8 +253,60 @@ const PEOPLE: &[Entry] = &[
     A("extras.peds.hide"),
     A("extras.peds.show"),
     A("fun.calm"),
+    A("fun4.float"),
+    A("fun4.ground"),
     A("wardrobe.strip.nearby"),
     R("extras.status"),
+];
+
+/// Guns first, then loadouts, then putting weapons away, then the one-gun-at-a-time set.
+const WEAPONS: &[Entry] = &[
+    A("weapons.give.full"),
+    A("weapons.refill"),
+    A("weapons.fillclip"),
+    T("weapons.infinite.clip"),
+    C("extras.bulletpower"),
+    T("tricks.bullettime"),
+    T("sticky.grenades"),
+    T("extras.physgun"),
+    // Loadouts
+    C("weapons.collection"),
+    A("weapons.give.collection"),
+    // Putting weapons away
+    A("weapons.drop"),
+    T("weapons.hide"),
+    T("weapons.keepdrop"),
+    A("weapons.removeammo"),
+    // Your own set, one gun at a time
+    A("weapons.try.next"),
+    A("weapons.keep.this"),
+    A("weapons.give.set"),
+    A("weapons.clear.set"),
+    R("weapons.status"),
+    N("loadouts replace carried weapons; ammo options act on the current weapon"),
+];
+
+/// The sky and the clock.
+const WEATHER: &[Entry] = &[
+    C("weather.type"),
+    A("weather.set"),
+    A("weather.random"),
+    A("weather.clear"),
+    T("weather.freeze"),
+    C("fun4.rain"),
+    C("fun4.wind"),
+    T("fun.storm"),
+    // Time of day
+    C("weather.time"),
+    A("weather.time.set"),
+    T("weather.time.hold"),
+    A("more.time.plus"),
+    A("more.time.minus"),
+    T("more.time.pc"),
+    T("fun.fastday"),
+    R("weather.status"),
+    R("weather.time.status"),
+    R("more.status"),
 ];
 
 /// Your own looks only; spawning people moved to People.
@@ -292,7 +350,7 @@ static UNKNOWN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new()
 /// Puts every page in its final shape. Called once all modules have built theirs.
 pub fn arrange(menu: &mut Menu) {
     let known: std::collections::HashSet<Entry> = menu.pages.iter().flat_map(|p| p.entries.iter().copied()).collect();
-    let unknown: Vec<String> = [PLAYER, TELEPORT, VEHICLES, WORLD, PEOPLE, WARDROBE]
+    let unknown: Vec<String> = [PLAYER, TELEPORT, VEHICLES, WEAPONS, WORLD, WEATHER, PEOPLE, WARDROBE]
         .iter()
         .flat_map(|rows| rows.iter())
         .filter(|row| !matches!(row, N(_) | S(_)) && !known.contains(row))
@@ -307,7 +365,9 @@ pub fn arrange(menu: &mut Menu) {
         ("Player", PLAYER),
         ("Teleport", TELEPORT),
         ("Vehicles", VEHICLES),
+        ("Weapons", WEAPONS),
         ("World", WORLD),
+        ("Weather", WEATHER),
         ("People", PEOPLE),
         ("Wardrobe", WARDROBE),
     ] {

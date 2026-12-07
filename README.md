@@ -20,7 +20,7 @@
 >   here will be removed.
 
 **Play your own Xbox Series copy of the game (version 1.0.2.1) on a Windows PC.** VIX-PC is
-[larp](https://github.com/gamingwithhomie/larp) (a VIctory-based runtime) that you build yourself
+[larp](https://github.com/larpcity/larp) (a VIctory-based runtime) that you build yourself
 from this source, plus VIX-PC's in-game F8 mod menu and keyboard layout.
 
 - **Built on your PC.** There are no prebuilt programs in this repository: the setup compiles
@@ -33,9 +33,23 @@ from this source, plus VIX-PC's in-game F8 mod menu and keyboard layout.
 - **Work in progress.** It plays well on the test PC (30 fps rendered, 60 on screen), with known problems (see
   [Where it stands](#where-it-stands)).
 
-**New in this version:** VIX-PC used to run on its own VIctory-based emulator. It now runs on
-larp, which is much faster (30 fps rendered instead of 17-20) and has ray tracing on. The mod
-menu, its theme and the keyboard layout came over.
+**New in this version (7 December 2026):**
+
+- **larp brought up to date:** 288 newer larp changes are in. The biggest one: the game's
+  pipelines are prepared before you leave the title screen, so new areas and effects no
+  longer hitch the first time you see them.
+- **Physics gun** (Weapons page): grab anyone, alive or dead, by the spot you aim at (E or
+  middle mouse), carry them and throw them (left click). People you pick up stay alive and
+  ragdoll in the air.
+- **Teleport to the mission objective** (Player page, and Player → Teleport).
+- **Bodyguards fight back:** they go after anyone who attacks you, you hit, or who is in the
+  enemy gang.
+- **Give weapons** now gives a shotgun, every pistol, a rifle, an SMG and the explosives, with
+  no melee clutter, and no longer crashes.
+- **New fun rows:** world gravity, people floating, rain and wind strength, more car power,
+  wheelies, popped tyres and cars that explode on contact.
+- **Menu tidied:** every row sits on the page it belongs to, and weather and time have their
+  own submenu under World.
 
 ## Is it safe? (antivirus warnings)
 
@@ -74,38 +88,39 @@ If your antivirus flags something, don't ignore it. Keep the file blocked and
 
 ## Where it stands
 
-**It's the best VIX-PC has run:** a steady 30 fps rendered, even in the city, with ray tracing
-on. Measured on the test PC: RTX 4070 12 GB, i9-13900KF, 16 GB RAM (one stick), 1920x1080,
-Series S settings, DLSS upscaling, frame generation on.
+**It's the best VIX-PC has run:** a steady 30 fps rendered, with ray tracing on, through a
+2½-hour session with no crash, into the story's second chapter. Measured on the test PC: RTX 4070 12 GB,
+i9-13900KF, 16 GB RAM (one stick), 1920x1080 output, Series S settings, DLSS upscaling (from
+960x544), AMD FSR frame generation (2x). The full numbers are in the
+[performance report](docs/performance.md).
 
 | | |
 |---|---|
-| Rendered by the game | **30 fps** typical (the game's own cap); 28-30 in the middle half of the time; about 18 in the slowest 5% |
+| Rendered by the game | **30 fps** (the game's own cap) in 92% of the 5-second reports; 28.2 or better 95% of the time; 24.6 in the slowest 1% |
 | On screen, with frame generation (AMD FSR, 2x) | **about 60 fps** |
+| Hitches | 39 freezes longer than 0.1 s in 2 hours 9 minutes of play, about one every 3 minutes; one of 3.1 s while the world loaded |
+| Graphics card | about 74% busy (95% at the busiest); 8.2 GB of its 12 GB in use, 9.0 GB at most |
 | Ray tracing | **on** (larp runs the game's ray tracing on the card's ray tracing hardware) |
-| Longest session | **about 80 minutes, no crash**, in the city with heavy mod menu use (teleports, riots, spawns, kill and explode everyone nearby) |
-| Time played on this build | about 2 hours over six sessions, 5-6 December 2026 |
-| Story progress | chapter 1 beaten (on the earlier VIX-PC build), plus free roam |
-
-How it was measured: the game's own frame-rate report every 5 seconds, 931 reports over the
-80-minute session on 6 December 2026, loading included.
+| Longest session | **2 hours 24 minutes, no crash** (7 December 2026), story and free roam with the mod menu |
+| Time played | about 12 hours over 8 sessions, 5-7 December 2026, about 2½ hours of it on this version |
+| Story progress | **chapter 2 reached** |
 
 ### Known problems
 
 | Problem | What we know |
 |---|---|
-| Soft picture in close-ups (faces) | To hold 30 fps the game draws at half size (960x544) and DLSS scales it up to 1080p. **F10 → Upscaler sharpening** adds a light sharpening pass. **F10 → Upscaler scale** (balanced or quality) gives a sharper picture at a cost in frame rate |
+| Long first start after an update | When larp changes how it prepares the game's shaders, the first start makes the missing ones again (a count at the top, about 89,700). On the test PC it took **about 14 minutes** after this update (26,474 made, 61,656 kept from before). Let it finish once; later starts are quick |
+| Soft picture in close-ups (faces) | To hold 30 fps the game draws at half size (960x544) and DLSS scales it up to 1080p. **F10 → Upscaler sharpening** adds a light sharpening pass. **F10 → Upscaler scale** (balanced or quality) gives a sharper picture at a cost in frame rate. Full 1080p was tried: it looks much better but the frame rate is no longer steady on an RTX 4070 |
 | Very dark scenes | Dark rooms are lit by ray tracing and can look very dark. **F10 → Exposure** (+0.5) brightens the picture at no cost |
-| Hitches | The picture sometimes stops for a moment. The cause isn't confirmed; RAM running out (16 GB, one stick) is the main suspect. Close other programs |
-| Crash ("device removed", exit -2005270523) on NVIDIA cards | NVIDIA's shader memory is 512 MB by default and fills up, for example when flying fast with no-clip. **The setup fixes it** (see [NVIDIA cards](#nvidia-cards)). Not seen again on the test PC since, with no-clip used in two sessions |
-| Crash on "Kill everyone nearby" | Seen once. It now leaves alone people at the wheel of a car and people not fully loaded in; used again since without a crash |
-| Crash loading a save from the pause menu | Seen once. The menu's game features now wait while a save loads, until the new player has settled (about 10 seconds). Not yet tried again |
+| Hitches | About one short freeze every 3 minutes (see above). 16 GB of RAM is a likely factor: close other programs |
+| Crash ("device removed", exit -2005270523) on NVIDIA cards | NVIDIA's shader memory is 512 MB by default and fills up, for example when flying fast with no-clip. **The setup fixes it** (see [NVIDIA cards](#nvidia-cards)). Not seen on the test PC since |
+| Crash loading a save from the pause menu | Seen once on an earlier version. The menu's game features now wait while a save loads, until the new player has settled (about 10 seconds) |
 | Slow start after a crash | Shaders the game made during a run are saved when it ends; after a crash, the next start makes those again, which can take several minutes. It's quick again after that |
-| NVIDIA DLSS frame generation | Needs NVIDIA's `nvngx_dlssg.dll`, which isn't set up here; VIX-PC uses AMD's FSR frame generation instead, which works on any card |
+| Objective teleport | The game has no direct "where is the objective" call, so the menu picks the newest mission marker on the map. Press it again within a minute for the next one |
 
-**The first start prepares the game's shaders** (a count at the top of the screen, about 60,000).
-It takes a while, happens once, and is kept in your cache folder. Input is held until it
-reaches 100%. Let it finish, and don't start the game twice at once.
+**The first start prepares the game's shaders** (a count at the top of the screen, about
+89,700). It takes a while, happens once, and is kept in your cache folder. Input is held until
+it reaches 100%. Let it finish, and don't start the game twice at once.
 
 ## How to play
 
@@ -261,15 +276,15 @@ D-pad move, Enter/A selects, Esc/B goes back. The mouse works too.
 
 | Page | What's in it |
 |---|---|
-| **Player** | god mode, fly (no-clip), teleport to your map marker or 10 m ahead, launch your vehicle, invisible, heal, wanted level, fast run |
-| **Vehicles** | nitro (hold N), bring the nearest vehicle, enter, add a random passenger, repair (yours or every car nearby), hop, flip, boost, spawn vehicles (aircraft spawn in the air with you in them) |
-| **Weapons** | your own set of guns (try them one by one, keep the ones you like, give only those), bullet power, every gun at once, infinite clip, refills, loadouts |
+| **Player** | god mode, fly (no-clip), teleport to your map marker, the mission objective or 10 m ahead, launch your vehicle, invisible, heal, wanted level, fast run |
+| **Vehicles** | nitro (hold N), more engine power, wheelies, pop tyres, cars that explode on contact, bring the nearest vehicle, enter, add a random passenger, repair (yours or every car nearby), hop, flip, boost, spawn vehicles (aircraft spawn in the air with you in them) |
+| **Weapons** | physics gun (grab, carry and throw anyone, alive or dead), give weapons (shotgun, pistols, rifle, SMG, explosives), your own set of guns (try them one by one, keep the ones you like, give only those), bullet power, every gun at once, infinite clip, refills, loadouts |
 | **Mayhem** | gang war (your bodyguard squad against 4 armed enemies, both sides starting at once), meteor shower, airstrike on your map marker, black hole, and everything around you, within a radius you pick: kill, pop heads, blow up people or cars, bring everyone to you, launch cars, car rain, explosion ring, hide or show people, timed chaos effects, plus a nuke, lightning, carpet bomb, fireworks, blast trail, chaos mode and quick keys on the number pad |
-| **People** | riot, hands up, set on fire, drunk, attack you, come here, jump, stare, freeze, ghosts, out of their cars |
+| **People** | riot, hands up, set on fire, drunk, attack you, come here, jump, stare, freeze, ghosts, out of their cars, float away or back to the ground |
 | **Car Tricks** | cars that circle you, follow you, float, bounce, shake, drift off without gravity or spin in a tornado; shockwave, launch, freeze, doors, engines |
-| **World** | weather, time, game speed, how many cars and people there are, fast day, lightning storm |
+| **World** | gravity, weather and time (with rain and wind strength), game speed, how many cars and people there are, fast day, lightning storm |
 | **Wardrobe** | outfits, strip (you or everyone nearby) |
-| **Spawners** | save the model of any person or animal near you and spawn it anywhere, bodyguards (armed, follow you and fight), clones, people and props |
+| **Spawners** | save the model of any person or animal near you and spawn it anywhere, bodyguards (armed, follow you and fight anyone who attacks you), clones, people and props |
 | **Emotes**, **Money**, **Menu Settings** | animations, money, and the menu's own look, size and profiles |
 
 Quick keys, while the menu is closed: **F5** god mode, **F6** fly (WASD to move, Space/Shift up
@@ -300,10 +315,16 @@ Each run writes a log to `%LOCALAPPDATA%\VIX-PC\run\logs`. When something goes w
 
 ## Credits
 
-VIX-PC builds on the work of many people; the [full credits](docs/credits.md) name every author.
+VIX-PC is made by **VIX LABS**, and builds on the work of many people; the
+[full credits](docs/credits.md) name every author.
 
-- [gamingwithhomie/larp](https://github.com/gamingwithhomie/larp) and its contributors: the
-  runtime VIX-PC now runs on.
+- **VIX LABS**: VIX-PC itself. The setup, launcher and installer, the keyboard layout, the
+  mod menu's port to larp and everything added to it since (physics gun, objective teleport,
+  bodyguards that fight, weapon giving, the fun rows, the menu's layout), the merges of larp,
+  and the testing and performance numbers in this README and the
+  [performance report](docs/performance.md).
+- [larpcity/larp](https://github.com/larpcity/larp) (formerly gamingwithhomie/larp) and its
+  contributors: the runtime VIX-PC now runs on.
 - [Marvisak/VIctory](https://github.com/Marvisak/VIctory) and its contributors: the loader,
   console runtime, Direct3D 12 backend and shader recompiler larp grew from.
 - The earlier VIX-PC build and the trees it grew from:

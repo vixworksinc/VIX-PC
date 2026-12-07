@@ -97,6 +97,7 @@ enum Request {
     Timed(Timed),
     RandomWeather,
     TeleportWaypoint,
+    TeleportObjective,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -284,6 +285,8 @@ pub fn tick() {
             request = Some(Request::ExplodeAhead);
         } else if menu.take_action("extras.tp.forward") {
             request = Some(Request::TeleportForward);
+        } else if menu.take_action("extras.tp.objective") {
+            request = Some(Request::TeleportObjective);
         } else if menu.take_action("extras.peds.rain") {
             request = Some(Request::RainPeople(radius_choice(&menu)));
         } else if menu.take_action("extras.peds.bring") {
@@ -609,13 +612,110 @@ pub(crate) fn ready_to_fight(image: usize, ped: [u64; 2]) {
         call(image, "SET_PED_COMBAT_ABILITY", &mut [ped[0], ped[1], 2], 0);
     }
     if is_bound("SET_PED_COMBAT_ATTRIBUTES") {
-        // 2: can shoot from a vehicle; 3: can leave a vehicle; 46: always fights.
-        for attribute in [2u64, 3, 46] {
+        // 2: can shoot from a vehicle; 3: can leave a vehicle; 5: fights armed people;
+        // 46: always fights; 58: never flees a fight.
+        for attribute in [2u64, 3, 5, 46, 58] {
             call(image, "SET_PED_COMBAT_ATTRIBUTES", &mut [ped[0], ped[1], attribute, 1], 0);
         }
+        // 17: always flee, off.
+        call(image, "SET_PED_COMBAT_ATTRIBUTES", &mut [ped[0], ped[1], 17, 0], 0);
+    }
+    // Stands and shoots instead of running off at the first gunshot.
+    if is_bound("SET_PED_FLEE_ATTRIBUTES") {
+        call(image, "SET_PED_FLEE_ATTRIBUTES", &mut [ped[0], ped[1], 0, 0], 0);
     }
     if is_bound("SET_PED_KEEP_TASK") {
         call(image, "SET_PED_KEEP_TASK", &mut [ped[0], ped[1], 1], 0);
+    }
+}
+
+/// People the bodyguards are fighting for the player: whoever is in combat with the
+/// player, whoever hurt the player, and whoever the player hurt. Kept until dead or far.
+static THREATS: std::sync::Mutex<Vec<[u64; 2]>> = std::sync::Mutex::new(Vec::new());
+/// Each bodyguard's current target, and when it was told.
+static GUARD_ORDERS: std::sync::Mutex<Vec<([u64; 2], [u64; 2], std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
+
+/// Once a second while there are bodyguards: finds who is fighting the player and sends
+/// every bodyguard without a live target at the nearest one, gun out (`TASK_COMBAT_PED`,
+/// with events blocked so gunfire does not send them running). A guard whose fight died
+/// down is told again. Health, aim and skill stay the game's own.
+fn protect_player(image: usize, guards: &[[u64; 2]], me: [u64; 2]) {
+    use crate::natives::{call, is_bound};
+    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    {
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(1000)) {
+            return;
+        }
+        *last = Some(std::time::Instant::now());
+    }
+    if guards.is_empty() || !is_bound("TASK_COMBAT_PED") {
+        return;
+    }
+    let yes = |name: &str, args: &mut [u64]| is_bound(name) && call(image, name, args, 1).is_some_and(|r| r[0] & 0xFF != 0);
+    let dead = |p: [u64; 2]| yes("IS_ENTITY_DEAD", &mut [p[0], p[1]]);
+    let Some(here) = entity_coords_native(image, me) else {
+        return;
+    };
+    let far = |p: [u64; 2], limit: f32| {
+        entity_coords_native(image, p).is_none_or(|c| (c[0] - here[0]).powi(2) + (c[1] - here[1]).powi(2) + (c[2] - here[2]).powi(2) > limit * limit)
+    };
+    let mut threats = THREATS.lock().unwrap_or_else(|e| e.into_inner());
+    threats.retain(|t| !dead(*t) && !far(*t, 120.0));
+    let enemies = FIGHTERS.lock().unwrap_or_else(|e| e.into_inner()).1.clone();
+    for ped in crate::pedpool::nearby_peds(image, 60.0, 12) {
+        let Some(s) = crate::pedpool::guid_of(image, ped) else { continue };
+        if s == me || guards.contains(&s) || is_ally(s) || threats.contains(&s) || dead(s) {
+            continue;
+        }
+        let hostile = enemies.contains(&s)
+            || yes("IS_PED_IN_COMBAT", &mut [s[0], s[1], me[0], me[1]])
+            || yes("HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY", &mut [me[0], me[1], s[0], s[1], 1, 1])
+            || yes("HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY", &mut [s[0], s[1], me[0], me[1], 1, 1]);
+        if hostile {
+            threats.push(s);
+        }
+    }
+    let threats = threats.clone();
+    let mut orders = GUARD_ORDERS.lock().unwrap_or_else(|e| e.into_inner());
+    orders.retain(|o| guards.contains(&o.0));
+    let block = |g: [u64; 2], on: bool| {
+        if is_bound("SET_BLOCKING_OF_NON_TEMPORARY_EVENTS") {
+            call(image, "SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", &mut [g[0], g[1], u64::from(on)], 0);
+        }
+    };
+    for &guard in guards {
+        let at = orders.iter().position(|o| o.0 == guard);
+        if let Some(i) = at {
+            let (_, target, when) = orders[i];
+            if !threats.contains(&target) {
+                // The fight is over: back to following the player.
+                orders.remove(i);
+                block(guard, false);
+                continue;
+            }
+            let fighting = yes("IS_PED_IN_COMBAT", &mut [guard[0], guard[1], target[0], target[1]]);
+            if fighting || when.elapsed() < std::time::Duration::from_secs(5) {
+                continue;
+            }
+            orders.remove(i);
+        }
+        let Some(spot) = entity_coords_native(image, guard) else { continue };
+        let nearest = threats
+            .iter()
+            .filter_map(|t| entity_coords_native(image, *t).map(|c| (*t, (c[0] - spot[0]).powi(2) + (c[1] - spot[1]).powi(2) + (c[2] - spot[2]).powi(2))))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let Some((target, _)) = nearest else { continue };
+        ready_to_fight(image, guard);
+        crate::weapons::equip_best(image, guard);
+        block(guard, true);
+        call(image, "TASK_COMBAT_PED", &mut [guard[0], guard[1], target[0], target[1], 0, 0, 0, 0], 0);
+        orders.push((guard, target, std::time::Instant::now()));
+        crate::scan::log(&format!("bodyguard {:016x}:{:016x} fights {:016x}:{:016x} for the player", guard[0], guard[1], target[0], target[1]));
+    }
+    // Fresh damage records for the next look (who is a threat is remembered above).
+    if is_bound("CLEAR_ENTITY_LAST_DAMAGE_ENTITY") {
+        call(image, "CLEAR_ENTITY_LAST_DAMAGE_ENTITY", &mut [me[0], me[1]], 0);
     }
 }
 
@@ -694,6 +794,12 @@ fn defend_tick(image: usize) {
         let Some(attacker) = attacker else {
             continue;
         };
+        {
+            let mut threats = THREATS.lock().unwrap_or_else(|e| e.into_inner());
+            if !threats.contains(&attacker) {
+                threats.push(attacker);
+            }
+        }
         let in_car = call(image, "IS_PED_IN_ANY_VEHICLE", &mut [ally[0], ally[1], 0], 1).is_some_and(|r| r[0] & 0xFF != 0);
         if in_car && is_bound("TASK_LEAVE_ANY_VEHICLE") {
             call(image, "TASK_LEAVE_ANY_VEHICLE", &mut [ally[0], ally[1], 0, 0], 0);
@@ -714,6 +820,10 @@ fn defend_tick(image: usize) {
             attacker[1],
             if in_car { " (out of the car first)" } else { "" }
         ));
+    }
+    if let Some(me) = me {
+        let guards: Vec<[u64; 2]> = allies.iter().map(|a| a.0).collect();
+        protect_player(image, &guards, me);
     }
     let mut kept = ALLIES.lock().unwrap_or_else(|e| e.into_inner());
     allies.append(&mut kept);
@@ -845,6 +955,8 @@ pub fn script_thread_tick(image: usize) {
     gang_tick(image);
     fight_tick(image);
     defend_tick(image);
+    crate::gadgets::physgun_tick(image);
+    crate::gadgets::fun_tick(image);
     if PENDING_FLAG.swap(false, Ordering::AcqRel) {
         let request = match PENDING.lock() {
             Ok(mut slot) => slot.take(),
@@ -951,6 +1063,7 @@ fn run(image: usize, request: Request) -> String {
             "chaos: random weather".to_owned()
         }
         Request::TeleportWaypoint => teleport_waypoint(image),
+        Request::TeleportObjective => crate::gadgets::teleport_objective(image),
     }
 }
 

@@ -5,7 +5,10 @@ trees it is built from. Copyright stays with every author below; the code is
 GPL-3.0-or-later, as VIctory and larp are. The full histories are public in the
 upstream repositories:
 
-- [gamingwithhomie/larp](https://github.com/gamingwithhomie/larp): the runtime this
+- **VIX LABS**: VIX-PC itself, its setup and launchers, the keyboard layout, the
+  mod menu's port to larp and every feature added to it since, the merges of
+  larp, and the testing and performance numbers.
+- [larpcity/larp](https://github.com/larpcity/larp) (formerly gamingwithhomie/larp): the runtime this
   build is based on (loader, console runtime, Direct3D 12 layer, shader
   recompiler, ray tracing, DLSS / FSR / frame generation, mouse and keyboard).
 - [Marvisak/VIctory](https://github.com/Marvisak/VIctory): the project larp and

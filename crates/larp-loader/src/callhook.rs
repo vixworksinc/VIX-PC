@@ -1,5 +1,5 @@
 //! Ported from Darner (crates/darner-loader/src/callhook.rs, GPL-3.0, TrustNo1,
-//! git.gtahub.st/trustno1/Darner, release v2026.12.04.01) for the native mouse camera
+//! trustno1/Darner, release v2026.12.04.01) for the native mouse camera
 //! (`larp_hle::mousehook`). Unchanged but for this note.
 //!
 //! Small hooks in the title's code: a `call rel32` redirected to a thunk
@@ -106,6 +106,10 @@ fn place(near_to: usize, code: &[u8]) -> Result<usize> {
     // SAFETY: our page.
     if unsafe { VirtualProtect(page as _, 4096, PAGE_EXECUTE_READ, &mut old) } == 0 {
         bail!("VirtualProtect(hook thunk) failed: {}", std::io::Error::last_os_error());
+    }
+    // The page now contains executable code; make the generated thunk visible to the CPU.
+    unsafe {
+        FlushInstructionCache(GetCurrentProcess(), page as _, code.len());
     }
     Ok(page as usize)
 }

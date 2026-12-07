@@ -1212,7 +1212,7 @@ fn label(entry: &Entry) -> String {
         "weapons.try.next" => "Try next gun",
         "weapons.keep.this" => "Keep this gun in my set",
         "weapons.clear.set" => "Empty my set",
-        "weapons.give.full" => "Give all weapons",
+        "weapons.give.full" => "Give weapons (guns + explosives)",
         "weapons.infinite.clip" => "Infinite clip",
         "weapons.refill" => "Refill current weapon",
         "weapons.fillclip" => "Fill current clip",
@@ -1315,6 +1315,17 @@ fn label(entry: &Entry) -> String {
         "extras.model.spawn" => "Spawn saved model",
         "extras.model.saved" => "Saved model",
         "extras.tp.forward" => "Teleport forward",
+        "extras.tp.objective" => "Teleport to mission objective",
+        "extras.physgun" => "Physics gun (E grabs someone)",
+        "fun4.gravity" => "World gravity",
+        "fun4.rain" => "Rain",
+        "fun4.wind" => "Wind",
+        "fun4.float" => "Float people",
+        "fun4.ground" => "Give people gravity back",
+        "fun4.carpower" => "Car power",
+        "fun4.wheelie" => "Wheelies",
+        "fun4.tyres" => "Pop nearby tyres",
+        "fun4.touchboom" => "Cars explode on contact",
         "extras.peds.rain" => "Rain people",
         "extras.peds.bring" => "Bring everyone to me",
         "extras.cars.rain" => "Car rain",
@@ -1433,6 +1444,17 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Toggle("extras.blackhole") => "Up to 12 nearby cars swirl into a vortex in front of you",
         Entry::Action("extras.airstrike") => "A carpet of explosions on your map marker",
         Entry::Toggle("extras.nitro") => "In a vehicle, hold N for a rocket boost",
+        Entry::Choice("fun4.gravity") => "How hard everything falls: the game's gravity, low, very low, or none",
+        Entry::Choice("fun4.rain") => "Makes it rain this hard (Game's gives the weather back)",
+        Entry::Choice("fun4.wind") => "Makes the wind blow this hard (Game's gives it back)",
+        Entry::Action("fun4.float") => "The people around you lose their gravity and drift up",
+        Entry::Action("fun4.ground") => "Gives the floating people their gravity back",
+        Entry::Choice("fun4.carpower") => "Engine power of the car you are in, held while chosen",
+        Entry::Toggle("fun4.wheelie") => "The car you are in can pull wheelies",
+        Entry::Action("fun4.tyres") => "Bursts every tyre on the cars around you",
+        Entry::Action("fun4.touchboom") => "The cars around you blow up when anything hits them",
+        Entry::Toggle("extras.physgun") => "Look at anyone, alive or dead, and press E (or the middle mouse button) to grab them where you look; they follow your aim and stay alive. E drops, left click throws",
+        Entry::Action("extras.tp.objective") => "To the mission's marker on the map; press again for the next marker if it picked the wrong one",
         Entry::Action("fun.riot") => "The people around you fight each other",
         Entry::Action("fun.handsup") => "The people around you put their hands up for 15 s",
         Entry::Action("fun.fire") => "Sets the people around you on fire",
@@ -1587,7 +1609,7 @@ fn feature_hint(entry: &Entry) -> Option<&'static str> {
         Entry::Action("weapons.try.next") => "Hands you the next gun the game knows and puts it in your hands",
         Entry::Action("weapons.keep.this") => "Adds the gun you are trying to your set",
         Entry::Action("weapons.clear.set") => "Forgets every gun in your set",
-        Entry::Action("weapons.give.full") => "Hands you every gun the game knows, one by one (checks after 5 s how many you own)",
+        Entry::Action("weapons.give.full") => "A shotgun, every pistol, an assault rifle, an SMG and every explosive, full ammo. No melee",
         Entry::Toggle("weapons.infinite.clip") => "Holds infinite ammunition in the current clip",
         Entry::Action("weapons.refill") => "Refills ammunition for the weapon in hand",
         Entry::Action("weapons.fillclip") => "Fills the best carried weapon's clip to its maximum",
@@ -1944,6 +1966,8 @@ pub fn install_default() {
             .with(Entry::Choice("player.noclip.speed"))
             .with(Entry::Action("extras.chaos.teleport"))
             .with(Entry::Action("extras.tp.forward"))
+            .with(Entry::Action("extras.tp.objective"))
+            .with(Entry::Toggle("extras.physgun"))
             .with(Entry::Action("extras.launch.me"))
             .with(Entry::Toggle("extras.invisible"))
             .with(Entry::Action("extras.heal"))
@@ -2092,6 +2116,7 @@ pub fn install_default() {
     }
     crate::fun::install(&mut menu);
     crate::fun2::install(&mut menu);
+    crate::gadgets::install(&mut menu);
     promote(&mut menu, "World", &[Entry::Submenu("Weather")]);
     // Two more on the Vehicles page, after Repair.
     if let Some(page) = menu.pages.iter_mut().find(|p| p.name == "Vehicles") {
