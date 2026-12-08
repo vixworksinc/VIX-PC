@@ -14,6 +14,7 @@ const HOME: &[Entry] = &[
     S("Teleport"),
     S("Vehicles"),
     S("Weapons"),
+    S("Infinity Gauntlet"),
     S("World"),
     S("People"),
     S("Wardrobe"),
@@ -76,6 +77,11 @@ const TELEPORT: &[Entry] = &[
     A("extras.tp.objective"),
     A("more.tp.waypoint.off"),
     A("extras.tp.forward"),
+    C("skydive.height"),
+    A("skydive.go"),
+    T("skydive.nolimit"),
+    A("skyjet.spawn"),
+    A("skyjet.drop"),
     C("more.tp.step"),
     A("more.tp.up"),
     A("more.tp.down"),
@@ -136,7 +142,6 @@ const VEHICLES: &[Entry] = &[
     T("fun.nogravity"),
     T("fun.bounce"),
     T("fun.quake"),
-    A("fun.shockwave"),
     A("extras.cars.launch"),
     A("extras.cars.rain"),
     A("extras.cars.explode"),
@@ -169,9 +174,6 @@ const VEHICLES: &[Entry] = &[
 /// The world, and everything that hurts or kills: people, explosions, fire.
 const WORLD: &[Entry] = &[
     S("Weather"),
-    C("extras.timescale"),
-    A("extras.timescale.apply"),
-    T("extras.timescale.hold"),
     C("fun.traffic"),
     C("fun.people"),
     T("more.nocops"),
@@ -179,15 +181,14 @@ const WORLD: &[Entry] = &[
     T("more.noboats"),
     T("more.flee"),
     C("fun4.gravity"),
+    C("world.sea"),
+    C("world.impacts"),
+    T("world.farlights"),
+    C("world.daylength"),
     // Hurting people
     C("extras.radius"),
     A("extras.peds.kill"),
     A("extras.explode.peds"),
-    A("extras.dismember"),
-    C("extras.dismember.how"),
-    A("extras.pop.heads"),
-    A("extras.pop.cycle"),
-    R("extras.pop.weapon"),
     A("fun.fire"),
     A("fun.riot"),
     A("fun.attackme"),
@@ -255,7 +256,6 @@ const PEOPLE: &[Entry] = &[
     A("fun.calm"),
     A("fun4.float"),
     A("fun4.ground"),
-    A("wardrobe.strip.nearby"),
     R("extras.status"),
 ];
 
@@ -269,6 +269,13 @@ const WEAPONS: &[Entry] = &[
     T("tricks.bullettime"),
     T("sticky.grenades"),
     T("extras.physgun"),
+    T("extras.headpop"),
+    T("extras.headpop.shots"),
+    T("supes.laser"),
+    T("supes.chain"),
+    T("supes.slam"),
+    T("supes.cannon"),
+    T("supes.carlauncher"),
     // Loadouts
     C("weapons.collection"),
     A("weapons.give.collection"),
@@ -295,6 +302,7 @@ const WEATHER: &[Entry] = &[
     T("weather.freeze"),
     C("fun4.rain"),
     C("fun4.wind"),
+    C("world.winddir"),
     T("fun.storm"),
     // Time of day
     C("weather.time"),
@@ -303,7 +311,6 @@ const WEATHER: &[Entry] = &[
     A("more.time.plus"),
     A("more.time.minus"),
     T("more.time.pc"),
-    T("fun.fastday"),
     R("weather.status"),
     R("weather.time.status"),
     R("more.status"),
@@ -332,16 +339,32 @@ const WARDROBE: &[Entry] = &[
 
 /// Pages folded into others.
 /// Missions was a script-logging test page; it and the test rows below are not shown.
-const GONE: &[&str] = &["Car Tricks", "Mayhem", "Chaos", "Spawners", "Self", "Missions"];
+const GONE: &[&str] = &[
+    "Car Tricks",
+    "Mayhem",
+    "Chaos",
+    "Spawners",
+    "Self",
+    "Missions",
+];
 
 /// Rows taken off the pages they were built on: duplicates and notes about how a feature works inside.
 const HIDDEN: &[(&str, Entry)] = &[
     ("Weather", C("more.time.preset")),
     ("Weather", A("more.time.apply")),
     ("Weather", T("more.time.freeze")),
-    ("Weather", N("the read-back names the weather the game resolved to, not the requested hash")),
-    ("Money", N("wallet cash (currency_cash inventory item), read back after each change")),
-    ("Emotes", N("clips are the base game's; the dictionary streams first")),
+    (
+        "Weather",
+        N("the read-back names the weather the game resolved to, not the requested hash"),
+    ),
+    (
+        "Money",
+        N("wallet cash (currency_cash inventory item), read back after each change"),
+    ),
+    (
+        "Emotes",
+        N("clips are the base game's; the dictionary streams first"),
+    ),
 ];
 
 /// Rows placed here that no module had put on any page (a mistyped name).
@@ -349,13 +372,19 @@ static UNKNOWN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new()
 
 /// Puts every page in its final shape. Called once all modules have built theirs.
 pub fn arrange(menu: &mut Menu) {
-    let known: std::collections::HashSet<Entry> = menu.pages.iter().flat_map(|p| p.entries.iter().copied()).collect();
-    let unknown: Vec<String> = [PLAYER, TELEPORT, VEHICLES, WEAPONS, WORLD, WEATHER, PEOPLE, WARDROBE]
+    let known: std::collections::HashSet<Entry> = menu
+        .pages
         .iter()
-        .flat_map(|rows| rows.iter())
-        .filter(|row| !matches!(row, N(_) | S(_)) && !known.contains(row))
-        .map(|row| format!("{row:?}"))
+        .flat_map(|p| p.entries.iter().copied())
         .collect();
+    let unknown: Vec<String> = [
+        PLAYER, TELEPORT, VEHICLES, WEAPONS, WORLD, WEATHER, PEOPLE, WARDROBE,
+    ]
+    .iter()
+    .flat_map(|rows| rows.iter())
+    .filter(|row| !matches!(row, N(_) | S(_)) && !known.contains(row))
+    .map(|row| format!("{row:?}"))
+    .collect();
     for row in &unknown {
         crate::scan::log(&format!("menu: {row} is placed but no feature made it"));
     }
@@ -383,7 +412,8 @@ pub fn arrange(menu: &mut Menu) {
     if let Some(page) = menu.pages.iter_mut().find(|p| p.name == "Menu Settings")
         && !page.entries.contains(&T("fun.quickkeys"))
     {
-        page.entries.insert(1.min(page.entries.len()), T("fun.quickkeys"));
+        page.entries
+            .insert(1.min(page.entries.len()), T("fun.quickkeys"));
     }
 }
 
@@ -413,16 +443,22 @@ mod tests {
         for page in &menu.pages {
             for row in &page.entries {
                 if let S(target) = row {
-                    assert!(menu.pages.iter().any(|p| p.name == *target), "{} opens missing {target}", page.name);
+                    assert!(
+                        menu.pages.iter().any(|p| p.name == *target),
+                        "{} opens missing {target}",
+                        page.name
+                    );
                 }
             }
         }
         for gone in GONE {
-            assert!(!menu.pages.iter().any(|p| p.name == *gone), "{gone} still there");
+            assert!(
+                !menu.pages.iter().any(|p| p.name == *gone),
+                "{gone} still there"
+            );
         }
         assert_eq!(menu.pages[0].name, "Home");
         let unknown = UNKNOWN.lock().unwrap().clone();
         assert!(unknown.is_empty(), "rows no feature made: {unknown:?}");
     }
 }
-

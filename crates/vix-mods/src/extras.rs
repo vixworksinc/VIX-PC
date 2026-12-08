@@ -14,8 +14,8 @@
 //! * **World** is new: slow motion, clear area and an explosion ahead.
 //! * **Chaos** is new: FurrVI's one-shot effects, including the timed ones.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::menu::{self, Entry, Page};
@@ -117,6 +117,11 @@ static TIMERS: Mutex<Vec<(Timed, Instant)>> = Mutex::new(Vec::new());
 /// no native calls.
 static APPLIED_VISIBLE: AtomicU32 = AtomicU32::new(u32::MAX);
 static APPLIED_GOD: AtomicBool = AtomicBool::new(false);
+
+/// Whether timed God mode has the player invincible (Hulk slam gives it back after a landing).
+pub(crate) fn god_applied() -> bool {
+    APPLIED_GOD.load(Ordering::Acquire)
+}
 static APPLIED_RATE: AtomicU32 = AtomicU32::new(0);
 static APPLIED_SCALE: AtomicU32 = AtomicU32::new(0);
 static NEVER_WANTED: AtomicBool = AtomicBool::new(false);
@@ -158,20 +163,18 @@ pub fn install(menu: &mut menu::Menu) {
     menu.add_page(
         Page::new("World")
             .with(Entry::Readout("extras.world.status"))
-            .with(Entry::Choice("extras.timescale"))
-            .with(Entry::Action("extras.timescale.apply"))
-            .with(Entry::Toggle("extras.timescale.hold"))
             .with(Entry::Choice("extras.radius"))
             .with(Entry::Action("extras.area.clear"))
             .with(Entry::Action("extras.explode.ahead"))
-            .with(Entry::Action("extras.pop.heads"))
             .with(Entry::Action("extras.peds.kill"))
             .with(Entry::Action("extras.cars.launch"))
             .with(Entry::Action("extras.cars.explode"))
             .with(Entry::Action("extras.launch.me"))
             .with(Entry::Action("extras.explode.peds"))
             .with(Entry::Submenu("Weather"))
-            .with(Entry::Note("slow motion re-applies the chosen speed while switched on")),
+            .with(Entry::Note(
+                "slow motion re-applies the chosen speed while switched on",
+            )),
     );
     menu.add_page(
         Page::new("Chaos")
@@ -185,7 +188,9 @@ pub fn install(menu: &mut menu::Menu) {
             .with(Entry::Action("extras.chaos.wanted"))
             .with(Entry::Action("extras.chaos.weather"))
             .with(Entry::Action("extras.chaos.teleport"))
-            .with(Entry::Note("timed effects run for 20-30 s and then switch off")),
+            .with(Entry::Note(
+                "timed effects run for 20-30 s and then switch off",
+            )),
     );
     menu.set_options("extras.moverate", MOVE_RATES);
     menu.set_options("extras.boom.type", BOOM_TYPES);
@@ -202,7 +207,10 @@ pub fn install(menu: &mut menu::Menu) {
     menu.set_options("extras.radius", RADII);
     menu.set_choice("extras.moverate", "1.5x");
     menu.set_choice("extras.radius", "80 m");
-    menu.set_readout("extras.status", "heal and wanted tools are ready".to_owned());
+    menu.set_readout(
+        "extras.status",
+        "heal and wanted tools are ready".to_owned(),
+    );
     menu.set_readout(
         "extras.vehicle.status",
         "vehicle tools: get in a vehicle".to_owned(),
@@ -280,7 +288,8 @@ pub fn tick() {
             request = Some(Request::TimeScale(time_scale(&menu)));
         } else if menu.take_action("extras.area.clear") || menu.take_action("extras.chaos.sweep") {
             request = Some(Request::ClearArea(radius_choice(&menu)));
-        } else if menu.take_action("extras.explode.ahead") || menu.take_action("extras.chaos.strike")
+        } else if menu.take_action("extras.explode.ahead")
+            || menu.take_action("extras.chaos.strike")
         {
             request = Some(Request::ExplodeAhead);
         } else if menu.take_action("extras.tp.forward") {
@@ -341,7 +350,10 @@ pub fn tick() {
             request = Some(Request::Dismember(radius_choice(&menu)));
         } else if menu.take_action("extras.pop.relearn") {
             let _ = std::fs::remove_file(head_bone_path());
-            notify("pop heads: head bone forgotten; shoot someone in the head, then press Pop heads".to_owned());
+            notify(
+                "pop heads: head bone forgotten; shoot someone in the head, then press Pop heads"
+                    .to_owned(),
+            );
         } else if menu.take_action("extras.explode.peds") {
             request = Some(Request::ExplodePeds(radius_choice(&menu)));
         } else if menu.take_action("extras.chaos.god") {
@@ -441,13 +453,21 @@ static SQUAD_LEFT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 
 fn squad_tick(image: usize) {
     use std::sync::atomic::Ordering::AcqRel;
-    if SQUAD_LEFT.load(std::sync::atomic::Ordering::Acquire) == 0 || crate::scriptvm::spawn_busy() || !queue_ready() {
+    if SQUAD_LEFT.load(std::sync::atomic::Ordering::Acquire) == 0
+        || crate::scriptvm::spawn_busy()
+        || !queue_ready()
+    {
         return;
     }
-    if SQUAD_LEFT.fetch_update(AcqRel, std::sync::atomic::Ordering::Acquire, |n| n.checked_sub(1)).is_ok() {
+    if SQUAD_LEFT
+        .fetch_update(AcqRel, std::sync::atomic::Ordering::Acquire, |n| {
+            n.checked_sub(1)
+        })
+        .is_ok()
+    {
         expect_next();
         crate::scriptvm::arm_next_ped();
-        let line = crate::pedpool::spawn_player_clone(image);
+        let line = crate::pedpool::spawn_named_guard(image);
         crate::scan::log(&format!("squad: {line}"));
     }
 }
@@ -457,23 +477,38 @@ static GANG_LEFT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::n
 
 fn gang_tick(image: usize) {
     use std::sync::atomic::Ordering::{AcqRel, Acquire};
-    if GANG_LEFT.load(Acquire) == 0 || SQUAD_LEFT.load(Acquire) > 0 || crate::scriptvm::spawn_busy() || !queue_ready() {
+    if GANG_LEFT.load(Acquire) == 0
+        || SQUAD_LEFT.load(Acquire) > 0
+        || crate::scriptvm::spawn_busy()
+        || !queue_ready()
+    {
         return;
     }
-    if GANG_LEFT.fetch_update(AcqRel, Acquire, |n| n.checked_sub(1)).is_err() {
+    if GANG_LEFT
+        .fetch_update(AcqRel, Acquire, |n| n.checked_sub(1))
+        .is_err()
+    {
         return;
     }
     // The saved model if there is one, else a random person's from around the player.
     let saved = std::fs::read_to_string(saved_model_path())
         .ok()
-        .and_then(|s| u64::from_str_radix(s.trim().trim_start_matches("0x").trim_start_matches("0X"), 16).ok())
+        .and_then(|s| {
+            u64::from_str_radix(
+                s.trim().trim_start_matches("0x").trim_start_matches("0X"),
+                16,
+            )
+            .ok()
+        })
         .filter(|k| *k != 0);
     let key = saved.or_else(|| {
         let keys: Vec<u64> = crate::pedpool::nearby_peds(image, 150.0, 32)
             .into_iter()
             .filter_map(|e| crate::pedpool::entity_model_key(image, e))
             .collect();
-        let pick = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() as usize);
+        let pick = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos() as usize);
         (!keys.is_empty()).then(|| keys[pick % keys.len()])
     });
     let Some(key) = key else {
@@ -486,11 +521,19 @@ fn gang_tick(image: usize) {
     };
     expect_next();
     crate::scriptvm::hostile_next_ped();
-    let line = crate::scriptvm::start_spawn(image, crate::scriptvm::SpawnKind::Ped, format!("enemy {key:#018X}"), key, pos, heading);
+    let line = crate::scriptvm::start_spawn(
+        image,
+        crate::scriptvm::SpawnKind::Ped,
+        format!("enemy {key:#018X}"),
+        key,
+        pos,
+        heading,
+    );
     crate::scan::log(&format!("gang war: {line}"));
 }
 /// Gang war fighters as they are made: (bodyguards, enemies).
-static FIGHTERS: std::sync::Mutex<(Vec<[u64; 2]>, Vec<[u64; 2]>)> = std::sync::Mutex::new((Vec::new(), Vec::new()));
+static FIGHTERS: std::sync::Mutex<(Vec<[u64; 2]>, Vec<[u64; 2]>)> =
+    std::sync::Mutex::new((Vec::new(), Vec::new()));
 /// A gang war whose fight is not started yet, and when it may start.
 static FIGHT_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FIGHT_AT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
@@ -499,12 +542,20 @@ static EXPECT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(
 static EXPECT_SINCE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 pub(crate) fn note_guard(guid: [u64; 2]) {
-    FIGHTERS.lock().unwrap_or_else(|e| e.into_inner()).0.push(guid);
+    FIGHTERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .0
+        .push(guid);
     note_ally(guid);
 }
 
 pub(crate) fn note_enemy(guid: [u64; 2]) {
-    FIGHTERS.lock().unwrap_or_else(|e| e.into_inner()).1.push(guid);
+    FIGHTERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .1
+        .push(guid);
 }
 
 fn start_fight() {
@@ -524,7 +575,10 @@ fn queue_ready() -> bool {
 }
 
 fn expect_next() {
-    EXPECT.store(crate::scriptvm::peds_made() + 1, std::sync::atomic::Ordering::Release);
+    EXPECT.store(
+        crate::scriptvm::peds_made() + 1,
+        std::sync::atomic::Ordering::Release,
+    );
     *EXPECT_SINCE.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
 }
 
@@ -532,11 +586,16 @@ fn expect_next() {
 /// gun in every hand, each enemy told to fight the player, each bodyguard an enemy.
 fn fight_tick(image: usize) {
     use std::sync::atomic::Ordering::{Acquire, Release};
-    if !FIGHT_PENDING.load(Acquire) || SQUAD_LEFT.load(Acquire) > 0 || GANG_LEFT.load(Acquire) > 0 || !queue_ready() {
+    if !FIGHT_PENDING.load(Acquire)
+        || SQUAD_LEFT.load(Acquire) > 0
+        || GANG_LEFT.load(Acquire) > 0
+        || !queue_ready()
+    {
         return;
     }
     let mut at = FIGHT_AT.lock().unwrap_or_else(|e| e.into_inner());
-    let when = *at.get_or_insert_with(|| std::time::Instant::now() + std::time::Duration::from_secs(3));
+    let when =
+        *at.get_or_insert_with(|| std::time::Instant::now() + std::time::Duration::from_secs(3));
     if std::time::Instant::now() < when {
         return;
     }
@@ -547,7 +606,13 @@ fn fight_tick(image: usize) {
         return;
     };
     let combat = |who: [u64; 2], target: [u64; 2]| {
-        crate::natives::call(image, "TASK_COMBAT_PED", &mut [who[0], who[1], target[0], target[1], 0, 0, 0, 0], 0).is_some()
+        crate::natives::call(
+            image,
+            "TASK_COMBAT_PED",
+            &mut [who[0], who[1], target[0], target[1], 0, 0, 0, 0],
+            0,
+        )
+        .is_some()
     };
     // Both sides get their order in the same moment, with the game's own health and aim:
     // nobody has an edge. Each side spreads over the other (the enemies over the player
@@ -566,11 +631,19 @@ fn fight_tick(image: usize) {
             ordered += usize::from(combat(*guard, enemies[i % enemies.len()]));
         }
         if let Some(enemy) = enemies.get(i) {
-            let target = if guards.is_empty() { me } else { guards[i % guards.len()] };
+            let target = if guards.is_empty() {
+                me
+            } else {
+                guards[i % guards.len()]
+            };
             ordered += usize::from(combat(*enemy, target));
         }
     }
-    let line = format!("gang war: fight on, {} bodyguards against {} enemies ({ordered} orders given)", guards.len(), enemies.len());
+    let line = format!(
+        "gang war: fight on, {} bodyguards against {} enemies ({ordered} orders given)",
+        guards.len(),
+        enemies.len()
+    );
     crate::scan::log(&line);
     menu::set_readout("extras.status", line.clone());
     notify(line);
@@ -579,7 +652,8 @@ fn fight_tick(image: usize) {
 /// looked at: one who loses health fights back at whoever hurt them, out of the car first.
 static ALLIES: std::sync::Mutex<Vec<([u64; 2], i32)>> = std::sync::Mutex::new(Vec::new());
 /// Fight orders waiting for an ally to get out of a car: (ally, target, when).
-static PENDING_FIGHTS: std::sync::Mutex<Vec<([u64; 2], [u64; 2], std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
+static PENDING_FIGHTS: std::sync::Mutex<Vec<([u64; 2], [u64; 2], std::time::Instant)>> =
+    std::sync::Mutex::new(Vec::new());
 
 /// Puts `guid` on the player's side: it fights back when hurt (and, in a car, gets out
 /// to do it).
@@ -592,13 +666,20 @@ pub(crate) fn note_ally(guid: [u64; 2]) {
 
 /// Whether `guid` is on the player's side.
 pub(crate) fn is_ally(guid: [u64; 2]) -> bool {
-    ALLIES.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|a| a.0 == guid)
+    ALLIES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|a| a.0 == guid)
 }
 
 /// Which way an entity faces, level with the ground.
 pub(crate) fn forward_2d(image: usize, guid: [u64; 2]) -> Option<[f32; 2]> {
     let f = invoke_slots(image, GET_ENTITY_FORWARD_RVA, &mut [guid[0], guid[1]], 2);
-    let (x, y) = (f32::from_bits(f[0] as u32), f32::from_bits((f[0] >> 32) as u32));
+    let (x, y) = (
+        f32::from_bits(f[0] as u32),
+        f32::from_bits((f[0] >> 32) as u32),
+    );
     let len = (x * x + y * y).sqrt();
     (len > 0.01).then(|| [x / len, y / len])
 }
@@ -615,14 +696,29 @@ pub(crate) fn ready_to_fight(image: usize, ped: [u64; 2]) {
         // 2: can shoot from a vehicle; 3: can leave a vehicle; 5: fights armed people;
         // 46: always fights; 58: never flees a fight.
         for attribute in [2u64, 3, 5, 46, 58] {
-            call(image, "SET_PED_COMBAT_ATTRIBUTES", &mut [ped[0], ped[1], attribute, 1], 0);
+            call(
+                image,
+                "SET_PED_COMBAT_ATTRIBUTES",
+                &mut [ped[0], ped[1], attribute, 1],
+                0,
+            );
         }
         // 17: always flee, off.
-        call(image, "SET_PED_COMBAT_ATTRIBUTES", &mut [ped[0], ped[1], 17, 0], 0);
+        call(
+            image,
+            "SET_PED_COMBAT_ATTRIBUTES",
+            &mut [ped[0], ped[1], 17, 0],
+            0,
+        );
     }
     // Stands and shoots instead of running off at the first gunshot.
     if is_bound("SET_PED_FLEE_ATTRIBUTES") {
-        call(image, "SET_PED_FLEE_ATTRIBUTES", &mut [ped[0], ped[1], 0, 0], 0);
+        call(
+            image,
+            "SET_PED_FLEE_ATTRIBUTES",
+            &mut [ped[0], ped[1], 0, 0],
+            0,
+        );
     }
     if is_bound("SET_PED_KEEP_TASK") {
         call(image, "SET_PED_KEEP_TASK", &mut [ped[0], ped[1], 1], 0);
@@ -633,7 +729,8 @@ pub(crate) fn ready_to_fight(image: usize, ped: [u64; 2]) {
 /// player, whoever hurt the player, and whoever the player hurt. Kept until dead or far.
 static THREATS: std::sync::Mutex<Vec<[u64; 2]>> = std::sync::Mutex::new(Vec::new());
 /// Each bodyguard's current target, and when it was told.
-static GUARD_ORDERS: std::sync::Mutex<Vec<([u64; 2], [u64; 2], std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
+static GUARD_ORDERS: std::sync::Mutex<Vec<([u64; 2], [u64; 2], std::time::Instant)>> =
+    std::sync::Mutex::new(Vec::new());
 
 /// Once a second while there are bodyguards: finds who is fighting the player and sends
 /// every bodyguard without a live target at the nearest one, gun out (`TASK_COMBAT_PED`,
@@ -652,26 +749,39 @@ fn protect_player(image: usize, guards: &[[u64; 2]], me: [u64; 2]) {
     if guards.is_empty() || !is_bound("TASK_COMBAT_PED") {
         return;
     }
-    let yes = |name: &str, args: &mut [u64]| is_bound(name) && call(image, name, args, 1).is_some_and(|r| r[0] & 0xFF != 0);
+    let yes = |name: &str, args: &mut [u64]| {
+        is_bound(name) && call(image, name, args, 1).is_some_and(|r| r[0] & 0xFF != 0)
+    };
     let dead = |p: [u64; 2]| yes("IS_ENTITY_DEAD", &mut [p[0], p[1]]);
     let Some(here) = entity_coords_native(image, me) else {
         return;
     };
     let far = |p: [u64; 2], limit: f32| {
-        entity_coords_native(image, p).is_none_or(|c| (c[0] - here[0]).powi(2) + (c[1] - here[1]).powi(2) + (c[2] - here[2]).powi(2) > limit * limit)
+        entity_coords_native(image, p).is_none_or(|c| {
+            (c[0] - here[0]).powi(2) + (c[1] - here[1]).powi(2) + (c[2] - here[2]).powi(2)
+                > limit * limit
+        })
     };
     let mut threats = THREATS.lock().unwrap_or_else(|e| e.into_inner());
     threats.retain(|t| !dead(*t) && !far(*t, 120.0));
     let enemies = FIGHTERS.lock().unwrap_or_else(|e| e.into_inner()).1.clone();
     for ped in crate::pedpool::nearby_peds(image, 60.0, 12) {
-        let Some(s) = crate::pedpool::guid_of(image, ped) else { continue };
+        let Some(s) = crate::pedpool::guid_of(image, ped) else {
+            continue;
+        };
         if s == me || guards.contains(&s) || is_ally(s) || threats.contains(&s) || dead(s) {
             continue;
         }
         let hostile = enemies.contains(&s)
             || yes("IS_PED_IN_COMBAT", &mut [s[0], s[1], me[0], me[1]])
-            || yes("HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY", &mut [me[0], me[1], s[0], s[1], 1, 1])
-            || yes("HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY", &mut [s[0], s[1], me[0], me[1], 1, 1]);
+            || yes(
+                "HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY",
+                &mut [me[0], me[1], s[0], s[1], 1, 1],
+            )
+            || yes(
+                "HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY",
+                &mut [s[0], s[1], me[0], me[1], 1, 1],
+            );
         if hostile {
             threats.push(s);
         }
@@ -681,7 +791,12 @@ fn protect_player(image: usize, guards: &[[u64; 2]], me: [u64; 2]) {
     orders.retain(|o| guards.contains(&o.0));
     let block = |g: [u64; 2], on: bool| {
         if is_bound("SET_BLOCKING_OF_NON_TEMPORARY_EVENTS") {
-            call(image, "SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", &mut [g[0], g[1], u64::from(on)], 0);
+            call(
+                image,
+                "SET_BLOCKING_OF_NON_TEMPORARY_EVENTS",
+                &mut [g[0], g[1], u64::from(on)],
+                0,
+            );
         }
     };
     for &guard in guards {
@@ -694,28 +809,55 @@ fn protect_player(image: usize, guards: &[[u64; 2]], me: [u64; 2]) {
                 block(guard, false);
                 continue;
             }
-            let fighting = yes("IS_PED_IN_COMBAT", &mut [guard[0], guard[1], target[0], target[1]]);
+            let fighting = yes(
+                "IS_PED_IN_COMBAT",
+                &mut [guard[0], guard[1], target[0], target[1]],
+            );
             if fighting || when.elapsed() < std::time::Duration::from_secs(5) {
                 continue;
             }
             orders.remove(i);
         }
-        let Some(spot) = entity_coords_native(image, guard) else { continue };
+        let Some(spot) = entity_coords_native(image, guard) else {
+            continue;
+        };
         let nearest = threats
             .iter()
-            .filter_map(|t| entity_coords_native(image, *t).map(|c| (*t, (c[0] - spot[0]).powi(2) + (c[1] - spot[1]).powi(2) + (c[2] - spot[2]).powi(2))))
+            .filter_map(|t| {
+                entity_coords_native(image, *t).map(|c| {
+                    (
+                        *t,
+                        (c[0] - spot[0]).powi(2)
+                            + (c[1] - spot[1]).powi(2)
+                            + (c[2] - spot[2]).powi(2),
+                    )
+                })
+            })
             .min_by(|a, b| a.1.total_cmp(&b.1));
         let Some((target, _)) = nearest else { continue };
         ready_to_fight(image, guard);
         crate::weapons::equip_best(image, guard);
         block(guard, true);
-        call(image, "TASK_COMBAT_PED", &mut [guard[0], guard[1], target[0], target[1], 0, 0, 0, 0], 0);
+        call(
+            image,
+            "TASK_COMBAT_PED",
+            &mut [guard[0], guard[1], target[0], target[1], 0, 0, 0, 0],
+            0,
+        );
         orders.push((guard, target, std::time::Instant::now()));
-        crate::scan::log(&format!("bodyguard {:016x}:{:016x} fights {:016x}:{:016x} for the player", guard[0], guard[1], target[0], target[1]));
+        crate::scan::log(&format!(
+            "bodyguard {:016x}:{:016x} fights {:016x}:{:016x} for the player",
+            guard[0], guard[1], target[0], target[1]
+        ));
     }
     // Fresh damage records for the next look (who is a threat is remembered above).
     if is_bound("CLEAR_ENTITY_LAST_DAMAGE_ENTITY") {
-        call(image, "CLEAR_ENTITY_LAST_DAMAGE_ENTITY", &mut [me[0], me[1]], 0);
+        call(
+            image,
+            "CLEAR_ENTITY_LAST_DAMAGE_ENTITY",
+            &mut [me[0], me[1]],
+            0,
+        );
     }
 }
 
@@ -732,7 +874,13 @@ fn defend_tick(image: usize) {
         *last = Some(std::time::Instant::now());
     }
     let combat = |who: [u64; 2], target: [u64; 2]| {
-        call(image, "TASK_COMBAT_PED", &mut [who[0], who[1], target[0], target[1], 0, 0, 0, 0], 0).is_some()
+        call(
+            image,
+            "TASK_COMBAT_PED",
+            &mut [who[0], who[1], target[0], target[1], 0, 0, 0, 0],
+            0,
+        )
+        .is_some()
     };
     // Fight orders whose ally has had time to get out of the car.
     {
@@ -748,14 +896,19 @@ fn defend_tick(image: usize) {
         });
     }
     let mut allies = std::mem::take(&mut *ALLIES.lock().unwrap_or_else(|e| e.into_inner()));
-    if allies.is_empty() || !is_bound("HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY") || !is_bound("TASK_COMBAT_PED") {
+    if allies.is_empty()
+        || !is_bound("HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY")
+        || !is_bound("TASK_COMBAT_PED")
+    {
         let mut kept = ALLIES.lock().unwrap_or_else(|e| e.into_inner());
         kept.append(&mut allies);
         return;
     }
     let me = player_ped_ref(image);
     let dead = |ped: [u64; 2]| {
-        is_bound("IS_ENTITY_DEAD") && call(image, "IS_ENTITY_DEAD", &mut [ped[0], ped[1]], 1).is_some_and(|r| r[0] & 0xFF != 0)
+        is_bound("IS_ENTITY_DEAD")
+            && call(image, "IS_ENTITY_DEAD", &mut [ped[0], ped[1]], 1)
+                .is_some_and(|r| r[0] & 0xFF != 0)
     };
     let ally_ids: Vec<[u64; 2]> = allies.iter().map(|a| a.0).collect();
     allies.retain(|a| !dead(a.0));
@@ -785,11 +938,21 @@ fn defend_tick(image: usize) {
         });
         let attacker = list.iter().copied().find(|s| {
             !dead(*s)
-                && call(image, "HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY", &mut [ally[0], ally[1], s[0], s[1], 1, 1], 1)
-                    .is_some_and(|r| r[0] & 0xFF != 0)
+                && call(
+                    image,
+                    "HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY",
+                    &mut [ally[0], ally[1], s[0], s[1], 1, 1],
+                    1,
+                )
+                .is_some_and(|r| r[0] & 0xFF != 0)
         });
         if is_bound("CLEAR_ENTITY_LAST_DAMAGE_ENTITY") {
-            call(image, "CLEAR_ENTITY_LAST_DAMAGE_ENTITY", &mut [ally[0], ally[1]], 0);
+            call(
+                image,
+                "CLEAR_ENTITY_LAST_DAMAGE_ENTITY",
+                &mut [ally[0], ally[1]],
+                0,
+            );
         }
         let Some(attacker) = attacker else {
             continue;
@@ -800,14 +963,28 @@ fn defend_tick(image: usize) {
                 threats.push(attacker);
             }
         }
-        let in_car = call(image, "IS_PED_IN_ANY_VEHICLE", &mut [ally[0], ally[1], 0], 1).is_some_and(|r| r[0] & 0xFF != 0);
+        let in_car = call(
+            image,
+            "IS_PED_IN_ANY_VEHICLE",
+            &mut [ally[0], ally[1], 0],
+            1,
+        )
+        .is_some_and(|r| r[0] & 0xFF != 0);
         if in_car && is_bound("TASK_LEAVE_ANY_VEHICLE") {
-            call(image, "TASK_LEAVE_ANY_VEHICLE", &mut [ally[0], ally[1], 0, 0], 0);
-            PENDING_FIGHTS.lock().unwrap_or_else(|e| e.into_inner()).push((
-                *ally,
-                attacker,
-                std::time::Instant::now() + std::time::Duration::from_millis(1500),
-            ));
+            call(
+                image,
+                "TASK_LEAVE_ANY_VEHICLE",
+                &mut [ally[0], ally[1], 0, 0],
+                0,
+            );
+            PENDING_FIGHTS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((
+                    *ally,
+                    attacker,
+                    std::time::Instant::now() + std::time::Duration::from_millis(1500),
+                ));
         } else {
             crate::weapons::equip_best(image, *ally);
             combat(*ally, attacker);
@@ -818,7 +995,11 @@ fn defend_tick(image: usize) {
             ally[1],
             attacker[0],
             attacker[1],
-            if in_car { " (out of the car first)" } else { "" }
+            if in_car {
+                " (out of the car first)"
+            } else {
+                ""
+            }
         ));
     }
     if let Some(me) = me {
@@ -845,9 +1026,12 @@ pub(crate) fn boom_at(image: usize, at: [f32; 3]) {
 
 /// A small pseudo-random number in 0..1 (xorshift on the clock).
 pub(crate) fn rand01() -> f32 {
-    static SEED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0x9E37_79B9_7F4A_7C15);
+    static SEED: std::sync::atomic::AtomicU64 =
+        std::sync::atomic::AtomicU64::new(0x9E37_79B9_7F4A_7C15);
     let mut x = SEED.load(std::sync::atomic::Ordering::Relaxed)
-        ^ std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+        ^ std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() as u64);
     x ^= x << 13;
     x ^= x >> 7;
     x ^= x << 17;
@@ -863,12 +1047,17 @@ fn airstrike(image: usize) -> String {
     let z = if mark[2].abs() > 1.0 {
         mark[2]
     } else {
-        player_ped_ref(image).and_then(|me| entity_coords_native(image, me)).map_or(mark[2], |p| p[2])
+        player_ped_ref(image)
+            .and_then(|me| entity_coords_native(image, me))
+            .map_or(mark[2], |p| p[2])
     };
     boom_at(image, [mark[0], mark[1], z]);
     for i in 0..8 {
         let a = i as f32 / 8.0 * std::f32::consts::TAU;
-        boom_at(image, [mark[0] + a.cos() * 10.0, mark[1] + a.sin() * 10.0, z]);
+        boom_at(
+            image,
+            [mark[0] + a.cos() * 10.0, mark[1] + a.sin() * 10.0, z],
+        );
     }
     format!("airstrike on the marker ({:.0}, {:.0})", mark[0], mark[1])
 }
@@ -892,7 +1081,12 @@ fn fx_tick(image: usize) {
     }
     let (meteor, hole_on, nitro_on, menu_open) = {
         let m = menu::global();
-        (m.toggle("extras.meteor"), m.toggle("extras.blackhole"), m.toggle("extras.nitro"), m.open)
+        (
+            m.toggle("extras.meteor"),
+            m.toggle("extras.blackhole"),
+            m.toggle("extras.nitro"),
+            m.open,
+        )
     };
     let me = player_ped_ref(image);
     let here = me.and_then(|g| entity_coords_native(image, g));
@@ -911,10 +1105,16 @@ fn fx_tick(image: usize) {
     {
         let mut args = [me[0], me[1]];
         let f = invoke_slots(image, GET_ENTITY_FORWARD_RVA, &mut args, 2);
-        let (fx, fy) = (f32::from_bits(f[0] as u32), f32::from_bits((f[0] >> 32) as u32));
+        let (fx, fy) = (
+            f32::from_bits(f[0] as u32),
+            f32::from_bits((f[0] >> 32) as u32),
+        );
         let len = (fx * fx + fy * fy).sqrt().max(0.01);
         let centre = [p[0] + fx / len * 25.0, p[1] + fy / len * 25.0, p[2] + 6.0];
-        let cars: Vec<[u64; 2]> = crate::pedpool::nearby_vehicle_targets(image, 90.0, 12).into_iter().map(|c| c.0).collect();
+        let cars: Vec<[u64; 2]> = crate::pedpool::nearby_vehicle_targets(image, 90.0, 12)
+            .into_iter()
+            .map(|c| c.0)
+            .collect();
         notify(format!("black hole: pulling {} cars", cars.len()));
         *hole = Some((centre, cars));
     }
@@ -926,7 +1126,11 @@ fn fx_tick(image: usize) {
             let (dx, dy, dz) = (c[0] - p[0], c[1] - p[1], c[2] - p[2]);
             let d = (dx * dx + dy * dy + dz * dz).sqrt().max(0.5);
             let pull = if d > 4.0 { 18.0 } else { 4.0 };
-            let vel = [dx / d * pull - dy / d * 10.0, dy / d * pull + dx / d * 10.0, dz / d * pull];
+            let vel = [
+                dx / d * pull - dy / d * 10.0,
+                dy / d * pull + dx / d * 10.0,
+                dz / d * pull,
+            ];
             crate::pedpool::set_velocity(image, *car, vel);
         }
     }
@@ -934,7 +1138,9 @@ fn fx_tick(image: usize) {
 
     // Nitro: N held, the menu closed, the game's window in front.
     // SAFETY: a plain key query.
-    let n_down = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(i32::from(b'N')) } < 0;
+    let n_down = unsafe {
+        windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(i32::from(b'N'))
+    } < 0;
     let mut car = NITRO_CAR.lock().unwrap_or_else(|e| e.into_inner());
     if nitro_on && n_down && !menu_open && crate::pedpool::ours_in_front() {
         if car.is_none() {
@@ -956,6 +1162,13 @@ pub fn script_thread_tick(image: usize) {
     fight_tick(image);
     defend_tick(image);
     crate::gadgets::physgun_tick(image);
+    crate::gadgets::headpop_tick(image);
+    crate::gadgets::supes_tick(image);
+    crate::gadgets::skydive_tick(image);
+    crate::gadgets::sky_jet_tick(image);
+    crate::gadgets::world_tick(image);
+    crate::gadgets::gauntlet_tick(image);
+    return_hidden_hitters(image);
     crate::gadgets::fun_tick(image);
     if PENDING_FLAG.swap(false, Ordering::AcqRel) {
         let request = match PENDING.lock() {
@@ -1197,7 +1410,11 @@ fn teleport_forward(image: usize) -> String {
     if !(len > 0.01) {
         return "teleport: no heading".to_owned();
     }
-    crate::pedpool::teleport_entity(image, me, [at[0] + fx / len * 10.0, at[1] + fy / len * 10.0, at[2]]);
+    crate::pedpool::teleport_entity(
+        image,
+        me,
+        [at[0] + fx / len * 10.0, at[1] + fy / len * 10.0, at[2]],
+    );
     "teleport: 10 m ahead".to_owned()
 }
 
@@ -1222,23 +1439,6 @@ fn rain_people(image: usize, radius: f32) -> String {
     format!("rain people: {} within {radius:.0} m", people.len())
 }
 
-/// Drops a nearby car onto each person around the player: 8 m above them, sent down at 30 m/s.
-/// Gore in this game comes from impacts (hard crashes and close shotgun hits), not from a
-/// kill call, so this crashes a car into each of them. Only cars are moved.
-#[allow(dead_code)]
-fn drop_cars_on_people(image: usize, radius: f32) -> String {
-    let people = people_near(image, radius, 12);
-    if people.is_empty() {
-        return format!("drop cars: nobody within {radius:.0} m");
-    }
-    let cars = crate::pedpool::nearby_vehicle_targets(image, radius.max(80.0) * 1.5, people.len());
-    for ((_, at), (car, _)) in people.iter().zip(cars.iter()) {
-        warp_entity_ref_no_offset(image, *car, [at[0], at[1], at[2] + 8.0]);
-        crate::pedpool::set_velocity(image, *car, [0.0, 0.0, -30.0]);
-    }
-    format!("drop cars: {} cars on {} people", cars.len().min(people.len()), people.len())
-}
-
 /// Eight explosions in a 12 m ring around the player.
 fn explosion_ring(image: usize) -> String {
     let Some(me) = player_ped_ref(image) else {
@@ -1254,9 +1454,9 @@ fn explosion_ring(image: usize) -> String {
             c[2].to_bits() as u64,
             boom_type(),
             boom_power().to_bits() as u64,
-             1,
-             0,
-             1.0f32.to_bits() as u64,
+            1,
+            0,
+            1.0f32.to_bits() as u64,
         ];
         invoke_slots(image, ADD_EXPLOSION_RVA, &mut args, 0);
     }
@@ -1270,12 +1470,19 @@ fn set_people_visible(image: usize, radius: f32, visible: bool) -> String {
         let mut args = [guid[0], guid[1], u64::from(visible)];
         invoke_slots(image, SET_ENTITY_VISIBLE_RVA, &mut args, 0);
     }
-    format!("{} {} people", if visible { "showed" } else { "hid" }, people.len())
+    format!(
+        "{} {} people",
+        if visible { "showed" } else { "hid" },
+        people.len()
+    )
 }
 
 /// Repairs and washes the player's vehicle and up to 12 around it.
 fn repair_all(image: usize) -> String {
-    let mut cars: Vec<[u64; 2]> = crate::pedpool::nearby_vehicle_targets(image, 80.0, 12).into_iter().map(|c| c.0).collect();
+    let mut cars: Vec<[u64; 2]> = crate::pedpool::nearby_vehicle_targets(image, 80.0, 12)
+        .into_iter()
+        .map(|c| c.0)
+        .collect();
     if let Some(mine) = player_vehicle_guid(image) {
         cars.push(mine);
     }
@@ -1301,7 +1508,10 @@ fn saved_model_path() -> std::path::PathBuf {
 
 /// Saves the model of the nearest person or animal, to spawn it anywhere later.
 fn save_nearest_model(image: usize) -> String {
-    let Some(ped) = crate::pedpool::nearby_peds(image, 120.0, 1).into_iter().next() else {
+    let Some(ped) = crate::pedpool::nearby_peds(image, 120.0, 1)
+        .into_iter()
+        .next()
+    else {
         return "save model: nobody within 120 m".to_owned();
     };
     let Some(key) = crate::pedpool::entity_model_key(image, ped) else {
@@ -1318,14 +1528,27 @@ fn save_nearest_model(image: usize) -> String {
 fn spawn_saved_model(image: usize) -> String {
     let key = std::fs::read_to_string(saved_model_path())
         .ok()
-        .and_then(|s| u64::from_str_radix(s.trim().trim_start_matches("0x").trim_start_matches("0X"), 16).ok());
+        .and_then(|s| {
+            u64::from_str_radix(
+                s.trim().trim_start_matches("0x").trim_start_matches("0X"),
+                16,
+            )
+            .ok()
+        });
     let Some(key) = key.filter(|k| *k != 0) else {
         return "spawn saved: save a model first".to_owned();
     };
     let Some((pos, heading)) = crate::pedpool::player_spawn_pose(image, 4.0) else {
         return "spawn saved: no player position".to_owned();
     };
-    crate::scriptvm::start_spawn(image, crate::scriptvm::SpawnKind::Ped, format!("saved model {key:#018X}"), key, pos, heading)
+    crate::scriptvm::start_spawn(
+        image,
+        crate::scriptvm::SpawnKind::Ped,
+        format!("saved model {key:#018X}"),
+        key,
+        pos,
+        heading,
+    )
 }
 
 /// Brings the people around the player into a ring 3 m around the player.
@@ -1340,7 +1563,15 @@ fn bring_people(image: usize, radius: f32) -> String {
     let n = people.len().max(1) as f32;
     for (i, (guid, _)) in people.iter().enumerate() {
         let a = i as f32 / n * std::f32::consts::TAU;
-        warp_entity_ref_no_offset(image, *guid, [center[0] + a.cos() * 3.0, center[1] + a.sin() * 3.0, center[2]]);
+        warp_entity_ref_no_offset(
+            image,
+            *guid,
+            [
+                center[0] + a.cos() * 3.0,
+                center[1] + a.sin() * 3.0,
+                center[2],
+            ],
+        );
     }
     format!("bring: {} people to you", people.len())
 }
@@ -1357,7 +1588,15 @@ fn car_rain(image: usize, radius: f32) -> String {
     let n = cars.len().max(1) as f32;
     for (i, (guid, _)) in cars.iter().enumerate() {
         let a = i as f32 / n * std::f32::consts::TAU;
-        warp_entity_ref_no_offset(image, *guid, [center[0] + a.cos() * 8.0, center[1] + a.sin() * 8.0, center[2] + 25.0]);
+        warp_entity_ref_no_offset(
+            image,
+            *guid,
+            [
+                center[0] + a.cos() * 8.0,
+                center[1] + a.sin() * 8.0,
+                center[2] + 25.0,
+            ],
+        );
     }
     format!("car rain: {} cars", cars.len())
 }
@@ -1379,9 +1618,9 @@ fn explode_cars(image: usize, radius: f32) -> String {
             at[2].to_bits() as u64,
             boom_type(),
             boom_power().to_bits() as u64,
-             1,
-             0,
-             1.0f32.to_bits() as u64,
+            1,
+            0,
+            1.0f32.to_bits() as u64,
         ];
         invoke_slots(image, ADD_EXPLOSION_RVA, &mut args, 0);
     }
@@ -1417,12 +1656,19 @@ fn kill_peds(image: usize, radius: f32) -> String {
 /// with a null read inside SET_ENTITY_HEALTH; the suspects are peds at the wheel (a far
 /// car's driver has no physics of its own) and peds whose body is not streamed in yet,
 /// so those are left alone. A check that is not bound counts as passed.
-fn safe_to_kill(image: usize, ped: [u64; 2]) -> bool {
+pub(crate) fn safe_to_kill(image: usize, ped: [u64; 2]) -> bool {
     use crate::natives::call;
     let yes = |r: Option<[u64; 4]>, default: bool| r.map_or(default, |r| r[0] & 0xFF != 0);
-    !yes(call(image, "IS_PED_IN_ANY_VEHICLE", &mut [ped[0], ped[1], 0], 1), false)
-        && yes(call(image, "DOES_ENTITY_HAVE_DRAWABLE", &mut [ped[0], ped[1]], 1), true)
-        && yes(call(image, "IS_PED_READY_TO_RENDER", &mut [ped[0], ped[1]], 1), true)
+    !yes(
+        call(image, "IS_PED_IN_ANY_VEHICLE", &mut [ped[0], ped[1], 0], 1),
+        false,
+    ) && yes(
+        call(image, "DOES_ENTITY_HAVE_DRAWABLE", &mut [ped[0], ped[1]], 1),
+        true,
+    ) && yes(
+        call(image, "IS_PED_READY_TO_RENDER", &mut [ped[0], ped[1]], 1),
+        true,
+    )
 }
 
 /// Which carried weapon Pop heads credits (`extras.pop.cycle` steps it). The game picks how
@@ -1466,17 +1712,28 @@ fn headshot_everyone(image: usize, radius: f32, test: bool) -> String {
     let Some(mine) = entity_coords_native(image, me) else {
         return "headshots: no position".to_owned();
     };
-    let Some(weapon) = pop_weapon(image).map(|w| w.0).or_else(|| crate::weapons::player_best_weapon(image)) else {
+    let Some(weapon) = pop_weapon(image)
+        .map(|w| w.0)
+        .or_else(|| crate::weapons::player_best_weapon(image))
+    else {
         return "headshots: carry a gun first".to_owned();
     };
     let people = people_near(image, radius, if test { 1 } else { 12 });
-    let (back, shots, quiet) = if test { (2.0, 3, false) } else { (0.3, 6, true) };
+    let (back, shots, quiet) = if test {
+        (2.0, 3, false)
+    } else {
+        (0.3, 6, true)
+    };
     let mut fired = 0;
     for (_, at) in &people {
         let head = [at[0], at[1], at[2] + 0.65];
         let (dx, dy) = (head[0] - mine[0], head[1] - mine[1]);
         let len = (dx * dx + dy * dy).sqrt().max(0.01);
-        let from = [head[0] - dx / len * back, head[1] - dy / len * back, head[2]];
+        let from = [
+            head[0] - dx / len * back,
+            head[1] - dy / len * back,
+            head[2],
+        ];
         for _ in 0..shots {
             let mut args = [
                 crate::scriptvm::pack_xy(from[0], from[1]),
@@ -1492,12 +1749,18 @@ fn headshot_everyone(image: usize, radius: f32, test: bool) -> String {
                 (-1.0f32).to_bits() as u64,
                 u64::from(quiet),
             ];
-            if crate::natives::call(image, "SHOOT_SINGLE_BULLET_BETWEEN_COORDS", &mut args, 0).is_some() {
+            if crate::natives::call(image, "SHOOT_SINGLE_BULLET_BETWEEN_COORDS", &mut args, 0)
+                .is_some()
+            {
                 fired += 1;
             }
         }
     }
-    crate::scan::log(&format!("headshots{}: {fired} bullets at {} people, weapon 0x{weapon:08X}, from {back} m", if test { " (visible test)" } else { "" }, people.len()));
+    crate::scan::log(&format!(
+        "headshots{}: {fired} bullets at {} people, weapon 0x{weapon:08X}, from {back} m",
+        if test { " (visible test)" } else { "" },
+        people.len()
+    ));
     format!("headshots: {fired} bullets at {} people", people.len())
 }
 fn pop_heads(image: usize, radius: f32) -> String {
@@ -1514,7 +1777,10 @@ fn pop_heads(image: usize, radius: f32) -> String {
     };
     // The weapon the player carries: a weapon id the game knows. The pump shotgun's hash
     // (a name from older games) did nothing.
-    let weapon = pop_weapon(image).map(|w| w.0).or_else(|| crate::weapons::player_best_weapon(image)).unwrap_or(weapon);
+    let weapon = pop_weapon(image)
+        .map(|w| w.0)
+        .or_else(|| crate::weapons::player_best_weapon(image))
+        .unwrap_or(weapon);
     use crate::natives::{call, is_bound};
     // Gunshot damage on the head bone, credited to the player and their gun
     // (APPLY_DAMAGE_TO_PED: ped, damage, armour first, source, weapon, bone): the head-hit
@@ -1522,7 +1788,8 @@ fn pop_heads(image: usize, radius: f32) -> String {
     // never makes. Eight hits of 60, the head by its bone tag (31086 in this engine's
     // games), checked to exist on each person first.
     if !is_bound("APPLY_DAMAGE_TO_PED") {
-        return "pop heads: the damage function was not found in this build (scan.log says why)".to_owned();
+        return "pop heads: the damage function was not found in this build (scan.log says why)"
+            .to_owned();
     }
     let Some(me) = player_ped_ref(image) else {
         return "pop heads: no player yet".to_owned();
@@ -1539,7 +1806,14 @@ fn pop_heads(image: usize, radius: f32) -> String {
     let learned = learn_head_bone(image, &people);
     let by_name = |guid: [u64; 2]| {
         is_bound("GET_ENTITY_BONE_INDEX_BY_NAME")
-            .then(|| call(image, "GET_ENTITY_BONE_INDEX_BY_NAME", &mut [guid[0], guid[1], u64::from(joaat("SKEL_Head"))], 1))
+            .then(|| {
+                call(
+                    image,
+                    "GET_ENTITY_BONE_INDEX_BY_NAME",
+                    &mut [guid[0], guid[1], u64::from(joaat("SKEL_Head"))],
+                    1,
+                )
+            })
             .flatten()
             .map(|r| r[0] as u32 as i32)
             .filter(|i| *i >= 0)
@@ -1556,20 +1830,52 @@ fn pop_heads(image: usize, radius: f32) -> String {
             continue;
         };
         for _ in 0..8 {
-            call(image, "APPLY_DAMAGE_TO_PED", &mut [guid[0], guid[1], 60, 0, me[0], me[1], u64::from(weapon), u64::from(bone)], 0);
+            call(
+                image,
+                "APPLY_DAMAGE_TO_PED",
+                &mut [
+                    guid[0],
+                    guid[1],
+                    60,
+                    0,
+                    me[0],
+                    me[1],
+                    u64::from(weapon),
+                    u64::from(bone),
+                ],
+                0,
+            );
         }
         popped += 1;
         first.get_or_insert(bone);
     }
     let source = format!("SKEL_Head by name; last hit bones read: {learned:?}");
-    crate::scan::log(&format!("pop heads: bone {first:?} ({source}), weapon 0x{weapon:08X}, {popped} hit, {no_head} without the bone"));
+    crate::scan::log(&format!(
+        "pop heads: bone {first:?} ({source}), weapon 0x{weapon:08X}, {popped} hit, {no_head} without the bone"
+    ));
     let hint = "";
-    format!("pop heads: {popped} within {radius:.0} m{}{hint}", if no_head > 0 { format!(" ({no_head} without a head bone)") } else { String::new() })
+    format!(
+        "pop heads: {popped} within {radius:.0} m{}{hint}",
+        if no_head > 0 {
+            format!(" ({no_head} without a head bone)")
+        } else {
+            String::new()
+        }
+    )
 }
 
 /// Dismember's ways (`extras.dismember.how`), each tried on its own so one that does nothing
 /// (or worse) leaves the others usable.
-const DISMEMBER_HOW: &[&str] = &["Grenade", "Head shots", "Explode head", "Break apart"];
+const DISMEMBER_HOW: &[&str] = &[
+    "Head pop",
+    "Shotgun blast",
+    "Unseen car",
+    "Force blow",
+    "Explode head",
+    "Head shots",
+    "Grenade",
+    "Break apart",
+];
 
 /// Tries to break the people around the player apart, by the chosen way:
 /// - Head shots: head hits counted 100 times harder (_SET_PED_HEADSHOT_DAMAGE_MULTIPLIER),
@@ -1582,7 +1888,9 @@ const DISMEMBER_HOW: &[&str] = &["Grenade", "Head shots", "Explode head", "Break
 /// What each did is logged.
 fn dismember(image: usize, radius: f32) -> String {
     use crate::natives::{call, is_bound};
-    let how = menu::choice("extras.dismember.how").unwrap_or("Head shots").to_owned();
+    let how = menu::choice("extras.dismember.how")
+        .unwrap_or("Head pop")
+        .to_owned();
     let Some(me) = player_ped_ref(image) else {
         return "dismember: no player yet".to_owned();
     };
@@ -1601,6 +1909,10 @@ fn dismember(image: usize, radius: f32) -> String {
     };
     let mut done = 0;
     match how.as_str() {
+        "Head pop" => return dismember_by_head_pop(image, me, &people),
+        "Shotgun blast" => return dismember_by_shotgun(image, me, &people),
+        "Unseen car" => return dismember_by_unseen_car(image, me, &people),
+        "Force blow" => return dismember_by_force(image, me, &people),
         "Grenade" => {
             let Some(mine) = entity_coords_native(image, me) else {
                 return "dismember: no position".to_owned();
@@ -1613,7 +1925,10 @@ fn dismember(image: usize, radius: f32) -> String {
                 let Some(at) = entity_coords_native(image, *g) else {
                     continue;
                 };
-                let away = ((at[0] - mine[0]).powi(2) + (at[1] - mine[1]).powi(2) + (at[2] - mine[2]).powi(2)).sqrt();
+                let away = ((at[0] - mine[0]).powi(2)
+                    + (at[1] - mine[1]).powi(2)
+                    + (at[2] - mine[2]).powi(2))
+                .sqrt();
                 if away < 8.0 {
                     continue;
                 }
@@ -1631,9 +1946,13 @@ fn dismember(image: usize, radius: f32) -> String {
                 invoke_slots(image, ADD_EXPLOSION_RVA, &mut args, 0);
                 done += 1;
             }
-            crate::scan::log(&format!("dismember (grenade): {done} people, explosion type {kind:?}"));
+            crate::scan::log(&format!(
+                "dismember (grenade): {done} people, explosion type {kind:?}"
+            ));
             if kind.is_none() {
-                return format!("dismember: {done} grenades of a guessed kind; use Learn grenade first");
+                return format!(
+                    "dismember: {done} grenades of a guessed kind; use Learn grenade first"
+                );
             }
         }
         "Explode head" => {
@@ -1647,11 +1966,19 @@ fn dismember(image: usize, radius: f32) -> String {
             for g in &people {
                 allow_breaking(*g);
                 for gun in &guns {
-                    call(image, "EXPLODE_PED_HEAD", &mut [g[0], g[1], u64::from(*gun)], 0);
+                    call(
+                        image,
+                        "EXPLODE_PED_HEAD",
+                        &mut [g[0], g[1], u64::from(*gun)],
+                        0,
+                    );
                 }
                 done += 1;
             }
-            crate::scan::log(&format!("dismember (explode head): {done} people, {} guns each", guns.len()));
+            crate::scan::log(&format!(
+                "dismember (explode head): {done} people, {} guns each",
+                guns.len()
+            ));
         }
         "Break apart" => {
             if !is_bound("BREAK_ALL_OBJECT_FRAGMENT_BONES") {
@@ -1659,7 +1986,12 @@ fn dismember(image: usize, radius: f32) -> String {
             }
             for g in &people {
                 allow_breaking(*g);
-                call(image, "BREAK_ALL_OBJECT_FRAGMENT_BONES", &mut [g[0], g[1]], 0);
+                call(
+                    image,
+                    "BREAK_ALL_OBJECT_FRAGMENT_BONES",
+                    &mut [g[0], g[1]],
+                    0,
+                );
                 done += 1;
             }
             crate::scan::log(&format!("dismember (break apart): {done} people"));
@@ -1668,17 +2000,39 @@ fn dismember(image: usize, radius: f32) -> String {
             if !is_bound("APPLY_DAMAGE_TO_PED") {
                 return "dismember: the damage function was not found in this build".to_owned();
             }
-            let weapon = pop_weapon(image).map(|w| w.0).or_else(|| crate::weapons::player_best_weapon(image)).unwrap_or(0);
+            let weapon = pop_weapon(image)
+                .map(|w| w.0)
+                .or_else(|| crate::weapons::player_best_weapon(image))
+                .unwrap_or(0);
             let learned = learn_head_bone(image, &people);
             for g in &people {
                 allow_breaking(*g);
                 if is_bound("_SET_PED_HEADSHOT_DAMAGE_MULTIPLIER") {
-                    call(image, "_SET_PED_HEADSHOT_DAMAGE_MULTIPLIER", &mut [g[0], g[1], u64::from(100.0f32.to_bits())], 0);
+                    call(
+                        image,
+                        "_SET_PED_HEADSHOT_DAMAGE_MULTIPLIER",
+                        &mut [g[0], g[1], u64::from(100.0f32.to_bits())],
+                        0,
+                    );
                 }
                 // The head by its name hash (see Pop heads).
                 let bone = joaat("SKEL_Head");
                 for _ in 0..8 {
-                    call(image, "APPLY_DAMAGE_TO_PED", &mut [g[0], g[1], 100, 0, me[0], me[1], u64::from(weapon), u64::from(bone)], 0);
+                    call(
+                        image,
+                        "APPLY_DAMAGE_TO_PED",
+                        &mut [
+                            g[0],
+                            g[1],
+                            100,
+                            0,
+                            me[0],
+                            me[1],
+                            u64::from(weapon),
+                            u64::from(bone),
+                        ],
+                        0,
+                    );
                 }
                 done += 1;
             }
@@ -1686,7 +2040,8 @@ fn dismember(image: usize, radius: f32) -> String {
                 .iter()
                 .filter(|g| {
                     is_bound("_PED_WAS_KILLED_BY_HEADSHOT")
-                        && call(image, "_PED_WAS_KILLED_BY_HEADSHOT", &mut [g[0], g[1]], 1).is_some_and(|r| r[0] & 0xFF != 0)
+                        && call(image, "_PED_WAS_KILLED_BY_HEADSHOT", &mut [g[0], g[1]], 1)
+                            .is_some_and(|r| r[0] & 0xFF != 0)
                 })
                 .count();
             crate::scan::log(&format!(
@@ -1697,6 +2052,221 @@ fn dismember(image: usize, radius: f32) -> String {
     format!("dismember ({how}): {done} within {radius:.0} m")
 }
 
+/// Direction from the player to `at`, flat.
+fn flat_dir_from_player(image: usize, me: [u64; 2], at: [f32; 3]) -> [f32; 3] {
+    match entity_coords_native(image, me) {
+        Some(m) => {
+            let (dx, dy) = (at[0] - m[0], at[1] - m[1]);
+            let l = (dx * dx + dy * dy).sqrt().max(0.01);
+            [dx / l, dy / l, 0.0]
+        }
+        None => [0.0, 1.0, 0.0],
+    }
+}
+
+/// Dismember by shotgun blast: three unseen point-blank rounds of the player's shotgun into
+/// each head (one close shotgun blast popped a head in the game). Needs a shotgun carried.
+fn dismember_by_shotgun(image: usize, me: [u64; 2], people: &[[u64; 2]]) -> String {
+    let Some(shotgun) = crate::gadgets::carried_shotgun(image) else {
+        return "dismember: carry a shotgun first (Weapons: Give weapons)".to_owned();
+    };
+    let mut popped = 0;
+    for g in people
+        .iter()
+        .filter(|g| !is_ally(**g) && **g != me)
+        .take(16)
+    {
+        let Some(at) = entity_coords_native(image, *g) else {
+            continue;
+        };
+        if crate::gadgets::pop_head_with(
+            image,
+            *g,
+            flat_dir_from_player(image, me, at),
+            Some(shotgun),
+            crate::gadgets::POP_BURST,
+        ) {
+            popped += 1;
+        }
+    }
+    crate::scan::log(&format!(
+        "dismember (shotgun blast): {popped} people, shotgun 0x{shotgun:08X}"
+    ));
+    format!("dismember: shotgun blast on {popped} heads")
+}
+
+/// Cars Unseen car borrowed: put back where they were, and shown again, once their time is up.
+static HIDDEN_HITTERS: Mutex<Vec<([u64; 2], [f32; 3], Instant)>> = Mutex::new(Vec::new());
+
+fn set_entity_visible(image: usize, guid: [u64; 2], visible: bool) {
+    let mut args = [guid[0], guid[1], u64::from(visible)];
+    invoke_slots(image, SET_ENTITY_VISIBLE_RVA, &mut args, 0);
+}
+
+/// Puts back the cars Unseen car borrowed, 1.2 s after (from the script thread).
+fn return_hidden_hitters(image: usize) {
+    let due: Vec<([u64; 2], [f32; 3])> = {
+        let mut list = HIDDEN_HITTERS.lock().unwrap_or_else(|e| e.into_inner());
+        if list.is_empty() {
+            return;
+        }
+        let (due, wait): (Vec<_>, Vec<_>) = list
+            .drain(..)
+            .partition(|h| h.2.elapsed() >= Duration::from_millis(1200));
+        *list = wait;
+        due.into_iter().map(|h| (h.0, h.1)).collect()
+    };
+    for (car, home) in due {
+        crate::pedpool::set_velocity(image, car, [0.0; 3]);
+        warp_entity_ref_no_offset(image, car, home);
+        crate::pedpool::set_velocity(image, car, [0.0; 3]);
+        set_entity_visible(image, car, true);
+    }
+}
+
+/// Dismember by an unseen car: an empty parked car nearby (no driver, not the player's) is
+/// hidden, put just above each head and sent down at 60 m/s while the person stands, then
+/// put back and shown 1.2 s later. At most 8 people, one car each.
+fn dismember_by_unseen_car(image: usize, me: [u64; 2], people: &[[u64; 2]]) -> String {
+    let targets: Vec<[u64; 2]> = people
+        .iter()
+        .copied()
+        .filter(|g| !is_ally(*g) && *g != me)
+        .take(8)
+        .collect();
+    let busy: Vec<[u64; 2]> = HIDDEN_HITTERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|h| h.0)
+        .collect();
+    let cars: Vec<([u64; 2], [f32; 3])> = crate::pedpool::nearby_vehicle_targets(image, 120.0, 24)
+        .into_iter()
+        .filter(|(car, _)| {
+            !busy.contains(car) && crate::pedpool::is_vehicle_seat_free(image, *car, -1)
+        })
+        .collect();
+    if cars.is_empty() {
+        return "dismember: no empty parked car within 120 m to borrow".to_owned();
+    }
+    let mut hit = 0;
+    for (g, (car, home)) in targets.iter().zip(cars.iter()) {
+        let Some(at) = entity_coords_native(image, *g) else {
+            continue;
+        };
+        set_entity_visible(image, *car, false);
+        warp_entity_ref_no_offset(image, *car, [at[0], at[1], at[2] + 0.65 + 0.25 + 0.9]);
+        crate::pedpool::set_velocity(image, *car, [0.0, 0.0, -60.0]);
+        HIDDEN_HITTERS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((*car, *home, Instant::now()));
+        hit += 1;
+    }
+    crate::scan::log(&format!(
+        "dismember (unseen car): {hit} heads hit, {} people, {} empty cars near",
+        targets.len(),
+        cars.len()
+    ));
+    format!("dismember: unseen car on {hit} heads")
+}
+
+/// Dismember by a force blow: each person (at most 12) let ragdoll, then three downward
+/// impulses of 600 at the head and damage at the head credited as being run over by a car.
+fn dismember_by_force(image: usize, me: [u64; 2], people: &[[u64; 2]]) -> String {
+    use crate::natives::{call, is_bound};
+    let targets: Vec<[u64; 2]> = people
+        .iter()
+        .copied()
+        .filter(|g| !is_ally(*g) && *g != me)
+        .take(12)
+        .collect();
+    let (run_over, head) = (joaat("WEAPON_RUN_OVER_BY_CAR"), joaat("SKEL_Head"));
+    for g in &targets {
+        crate::gadgets::let_ragdoll(image, *g);
+        if is_bound("APPLY_FORCE_TO_ENTITY") {
+            for _ in 0..3 {
+                let mut args = [
+                    g[0],
+                    g[1],
+                    1,
+                    crate::scriptvm::pack_xy(0.0, 0.0),
+                    u64::from((-600.0f32).to_bits()),
+                    crate::scriptvm::pack_xy(0.0, 0.0),
+                    u64::from(0.65f32.to_bits()),
+                    0,
+                    0,
+                    0,
+                    1,
+                    0,
+                    1,
+                ];
+                call(image, "APPLY_FORCE_TO_ENTITY", &mut args, 0);
+            }
+        }
+        if is_bound("APPLY_DAMAGE_TO_PED") {
+            call(
+                image,
+                "APPLY_DAMAGE_TO_PED",
+                &mut [
+                    g[0],
+                    g[1],
+                    1000,
+                    0,
+                    me[0],
+                    me[1],
+                    u64::from(run_over),
+                    u64::from(head),
+                ],
+                0,
+            );
+        }
+    }
+    crate::scan::log(&format!("dismember (force blow): {} people", targets.len()));
+    format!("dismember: force blow on {} people", targets.len())
+}
+
+/// Dismember by head pop: every person around (at most 16, not the player's allies) has
+/// their head popped (`gadgets::pop_head`), as Head pop power does to one.
+fn dismember_by_head_pop(image: usize, me: [u64; 2], people: &[[u64; 2]]) -> String {
+    let mine = entity_coords_native(image, me);
+    let mut popped = 0;
+    for g in people
+        .iter()
+        .filter(|g| !is_ally(**g) && **g != me)
+        .take(16)
+    {
+        let dir = match (mine, entity_coords_native(image, *g)) {
+            (Some(m), Some(at)) => {
+                let (dx, dy) = (at[0] - m[0], at[1] - m[1]);
+                let l = (dx * dx + dy * dy).sqrt().max(0.01);
+                [dx / l, dy / l, 0.0]
+            }
+            _ => [0.0, 1.0, 0.0],
+        };
+        if crate::gadgets::pop_head(image, *g, dir) {
+            popped += 1;
+        }
+    }
+    crate::scan::log(&format!(
+        "dismember (head pop): {popped} of {} people",
+        people.len()
+    ));
+    format!("dismember: popped {popped} heads")
+}
+
+/// `extras.cars.drop` (a developer row): Dismember's head pop on the people within `radius`.
+fn drop_cars_on_people(image: usize, radius: f32) -> String {
+    let Some(me) = player_ped_ref(image) else {
+        return "drop cars: no player yet".to_owned();
+    };
+    let people: Vec<[u64; 2]> = people_near(image, radius, 8)
+        .into_iter()
+        .map(|(g, _)| g)
+        .collect();
+    dismember_by_head_pop(image, me, &people)
+}
+
 /// Bullet power (`extras.bulletpower`): every person within 120 m takes the chosen times
 /// more damage from the player's weapons (SET_PED_TO_PLAYER_WEAPON_DAMAGE_MODIFIER), so one
 /// shot counts as several. Checked every second; a person is set once (by their body's
@@ -1704,9 +2274,13 @@ fn dismember(image: usize, radius: f32) -> String {
 /// choice changes.
 fn bullet_power_tick(image: usize) {
     use crate::natives::{call, is_bound};
-    static LAST: std::sync::Mutex<(Option<std::time::Instant>, f32, Vec<usize>)> = std::sync::Mutex::new((None, 1.0, Vec::new()));
+    static LAST: std::sync::Mutex<(Option<std::time::Instant>, f32, Vec<usize>)> =
+        std::sync::Mutex::new((None, 1.0, Vec::new()));
     let mut state = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if state.0.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(1)) {
+    if state
+        .0
+        .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(1))
+    {
         return;
     }
     state.0 = Some(std::time::Instant::now());
@@ -1734,13 +2308,28 @@ fn bullet_power_tick(image: usize) {
         let Some(guid) = crate::pedpool::guid_of(image, ped) else {
             continue;
         };
-        call(image, "SET_PED_TO_PLAYER_WEAPON_DAMAGE_MODIFIER", &mut [guid[0], guid[1], u64::from(power.to_bits())], 0);
+        call(
+            image,
+            "SET_PED_TO_PLAYER_WEAPON_DAMAGE_MODIFIER",
+            &mut [guid[0], guid[1], u64::from(power.to_bits())],
+            0,
+        );
         // Head hits counted as hard, and the body allowed to break.
         if is_bound("_SET_PED_HEADSHOT_DAMAGE_MULTIPLIER") {
-            call(image, "_SET_PED_HEADSHOT_DAMAGE_MULTIPLIER", &mut [guid[0], guid[1], u64::from(power.to_bits())], 0);
+            call(
+                image,
+                "_SET_PED_HEADSHOT_DAMAGE_MULTIPLIER",
+                &mut [guid[0], guid[1], u64::from(power.to_bits())],
+                0,
+            );
         }
         if power > 1.0 && is_bound("SET_DISABLE_FRAG_DAMAGE") {
-            call(image, "SET_DISABLE_FRAG_DAMAGE", &mut [guid[0], guid[1], 0], 0);
+            call(
+                image,
+                "SET_DISABLE_FRAG_DAMAGE",
+                &mut [guid[0], guid[1], 0],
+                0,
+            );
         }
         state.2.push(ped);
     }
@@ -1780,7 +2369,13 @@ fn learn_head_bone(image: usize, people: &[[u64; 2]]) -> Option<u32> {
         // The out value: written by the game into this buffer.
         let mut out = Box::new([0u64; 4]);
         let ptr = out.as_mut_ptr() as u64;
-        let hit = call(image, "GET_PED_LAST_DAMAGE_BONE", &mut [guid[0], guid[1], ptr], 1).is_some_and(|r| r[0] & 0xFF != 0);
+        let hit = call(
+            image,
+            "GET_PED_LAST_DAMAGE_BONE",
+            &mut [guid[0], guid[1], ptr],
+            1,
+        )
+        .is_some_and(|r| r[0] & 0xFF != 0);
         let bone = out[0] as u32;
         if hit && bone != 0 {
             match seen.iter_mut().find(|s| s.0 == bone) {
@@ -1789,7 +2384,9 @@ fn learn_head_bone(image: usize, people: &[[u64; 2]]) -> Option<u32> {
             }
         }
     }
-    crate::scan::log(&format!("pop heads: last damaged bones seen (bone, people): {seen:?}"));
+    crate::scan::log(&format!(
+        "pop heads: last damaged bones seen (bone, people): {seen:?}"
+    ));
     let best = seen.iter().max_by_key(|s| s.1).map(|s| s.0)?;
     Some(best)
 }
@@ -1805,9 +2402,9 @@ fn explode_peds(image: usize, radius: f32) -> String {
             at[2].to_bits() as u64,
             boom_type(),
             boom_power().to_bits() as u64,
-             1,
-             0,
-             1.0f32.to_bits() as u64,
+            1,
+            0,
+            1.0f32.to_bits() as u64,
         ];
         invoke_slots(image, ADD_EXPLOSION_RVA, &mut args, 0);
     }
@@ -1837,9 +2434,9 @@ fn explode_ahead(image: usize) -> String {
         at[2].to_bits() as u64,
         boom_type(),
         boom_power().to_bits() as u64,
-         1,
-         0,
-         1.0f32.to_bits() as u64,
+        1,
+        0,
+        1.0f32.to_bits() as u64,
     ];
     invoke_slots(image, ADD_EXPLOSION_RVA, &mut args, 0);
     "air strike: 12 m ahead".to_owned()
@@ -2012,7 +2609,9 @@ pub fn describe(entry: &Entry) -> Option<&'static str> {
         Entry::Action("extras.heal") => "Full health; gets you up if you are down",
         Entry::Toggle("extras.autoheal") => "Puts your health back to maximum when it drops",
         Entry::Action("extras.wanted.clear") => "Clears the stars you have now",
-        Entry::Toggle("extras.wanted.never") => "Clears new stars and caps the wanted level at zero",
+        Entry::Toggle("extras.wanted.never") => {
+            "Clears new stars and caps the wanted level at zero"
+        }
         Entry::Toggle("extras.invisible") => "Your character stops being drawn",
         Entry::Choice("extras.moverate") => "How fast the fast-run switch moves you",
         Entry::Toggle("extras.fastrun") => "Sprint, swim and walk faster than normal",
@@ -2051,13 +2650,16 @@ pub fn describe(entry: &Entry) -> Option<&'static str> {
 /// Explosion types to try (Mayhem > Explosion type). Each type has its own settings in the
 /// game, among them whether it dismembers; type 0 only burns and kills.
 const BOOM_TYPES: &[&str] = &[
-    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20",
-    "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39",
+    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
+    "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32",
+    "33", "34", "35", "36", "37", "38", "39",
 ];
 
 /// The explosion type every Mayhem explosion uses.
 fn boom_type() -> u64 {
-    menu::choice("extras.boom.type").and_then(|s| s.parse().ok()).unwrap_or(0)
+    menu::choice("extras.boom.type")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
 }
 
 /// The power every Mayhem explosion uses.

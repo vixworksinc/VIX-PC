@@ -128,28 +128,94 @@ pub struct CharacterEntry {
 }
 
 pub const CHARACTERS: &[CharacterEntry] = &[
-    CharacterEntry { label: "Jason", perschar_hash: 0x072B_3FF4 },
-    CharacterEntry { label: "Lucia", perschar_hash: 0xD058_819F },
-    CharacterEntry { label: "Chester", perschar_hash: 0x89F3_B0F2 },
-    CharacterEntry { label: "Shanese", perschar_hash: 0xBF10_39AF },
-    CharacterEntry { label: "Vicki", perschar_hash: 0xE71C_90BB },
-    CharacterEntry { label: "Story Ped 01", perschar_hash: 0x04CE_19BF },
-    CharacterEntry { label: "Story Ped 02", perschar_hash: 0x1206_410C },
-    CharacterEntry { label: "Story Ped 03", perschar_hash: 0x154F_E4E5 },
-    CharacterEntry { label: "Story Ped 04", perschar_hash: 0x20F1_6A88 },
-    CharacterEntry { label: "Story Ped 05", perschar_hash: 0x35AE_1371 },
-    CharacterEntry { label: "Story Ped 06", perschar_hash: 0x3A2E_D9BA },
-    CharacterEntry { label: "Story Ped 07", perschar_hash: 0x41F2_AEAF },
-    CharacterEntry { label: "Story Ped 08", perschar_hash: 0x52D8_D8E4 },
-    CharacterEntry { label: "Story Ped 09", perschar_hash: 0x6280_1F3E },
-    CharacterEntry { label: "Story Ped 10", perschar_hash: 0x64F8_85D1 },
-    CharacterEntry { label: "Story Ped 11", perschar_hash: 0x7A49_BF56 },
-    CharacterEntry { label: "Story Ped 12", perschar_hash: 0x9B97_782D },
-    CharacterEntry { label: "Story Ped 13", perschar_hash: 0xB80E_976D },
-    CharacterEntry { label: "Story Ped 14", perschar_hash: 0xC109_5256 },
-    CharacterEntry { label: "Story Ped 15", perschar_hash: 0xC8CC_714B },
-    CharacterEntry { label: "Story Ped 16", perschar_hash: 0xE991_A44D },
-    CharacterEntry { label: "Story Ped 17", perschar_hash: 0xF943_4EC9 },
+    CharacterEntry {
+        label: "Jason",
+        perschar_hash: 0x072B_3FF4,
+    },
+    CharacterEntry {
+        label: "Lucia",
+        perschar_hash: 0xD058_819F,
+    },
+    CharacterEntry {
+        label: "Chester",
+        perschar_hash: 0x89F3_B0F2,
+    },
+    CharacterEntry {
+        label: "Shanese",
+        perschar_hash: 0xBF10_39AF,
+    },
+    CharacterEntry {
+        label: "Vicki",
+        perschar_hash: 0xE71C_90BB,
+    },
+    CharacterEntry {
+        label: "Story Ped 01",
+        perschar_hash: 0x04CE_19BF,
+    },
+    CharacterEntry {
+        label: "Story Ped 02",
+        perschar_hash: 0x1206_410C,
+    },
+    CharacterEntry {
+        label: "Story Ped 03",
+        perschar_hash: 0x154F_E4E5,
+    },
+    CharacterEntry {
+        label: "Story Ped 04",
+        perschar_hash: 0x20F1_6A88,
+    },
+    CharacterEntry {
+        label: "Story Ped 05",
+        perschar_hash: 0x35AE_1371,
+    },
+    CharacterEntry {
+        label: "Story Ped 06",
+        perschar_hash: 0x3A2E_D9BA,
+    },
+    CharacterEntry {
+        label: "Story Ped 07",
+        perschar_hash: 0x41F2_AEAF,
+    },
+    CharacterEntry {
+        label: "Story Ped 08",
+        perschar_hash: 0x52D8_D8E4,
+    },
+    CharacterEntry {
+        label: "Story Ped 09",
+        perschar_hash: 0x6280_1F3E,
+    },
+    CharacterEntry {
+        label: "Story Ped 10",
+        perschar_hash: 0x64F8_85D1,
+    },
+    CharacterEntry {
+        label: "Story Ped 11",
+        perschar_hash: 0x7A49_BF56,
+    },
+    CharacterEntry {
+        label: "Story Ped 12",
+        perschar_hash: 0x9B97_782D,
+    },
+    CharacterEntry {
+        label: "Story Ped 13",
+        perschar_hash: 0xB80E_976D,
+    },
+    CharacterEntry {
+        label: "Story Ped 14",
+        perschar_hash: 0xC109_5256,
+    },
+    CharacterEntry {
+        label: "Story Ped 15",
+        perschar_hash: 0xC8CC_714B,
+    },
+    CharacterEntry {
+        label: "Story Ped 16",
+        perschar_hash: 0xE991_A44D,
+    },
+    CharacterEntry {
+        label: "Story Ped 17",
+        perschar_hash: 0xF943_4EC9,
+    },
 ];
 
 pub const CHARACTER_LABELS: &[&str] = &[
@@ -375,7 +441,6 @@ pub fn install(menu: &mut menu::Menu) {
             .with(Entry::Readout("wardrobe.outfit"))
             .with(Entry::Readout("wardrobe.worn"))
             .with(Entry::Toggle("wardrobe.strip"))
-            .with(Entry::Action("wardrobe.strip.nearby"))
             .with(Entry::Action("wardrobe.outfit.next"))
             .with(Entry::Action("wardrobe.outfit.prev"))
             .with(Entry::Action("wardrobe.outfit.reset"))
@@ -392,12 +457,17 @@ pub fn install(menu: &mut menu::Menu) {
             .with(Entry::Choice("wardrobe.pedmodel"))
             .with(Entry::Action("wardrobe.pedmodel.become"))
             .with(Entry::Action("wardrobe.pedmodel.spawn"))
-            .with(Entry::Note("clothing, naked/strip toggle, model swap & ped spawner")),
+            .with(Entry::Note(
+                "clothing, naked/strip toggle, model swap & ped spawner",
+            )),
     );
     menu.set_options("wardrobe.character", CHARACTER_LABELS);
     menu.set_options("wardrobe.pedgroup", crate::ped_models::GROUP_LABELS);
     menu.set_options("wardrobe.pedmodel", crate::ped_models::GROUPS[0].2);
-    menu.set_readout("wardrobe.status", "ready — press Scan wardrobe or toggle Strip".to_owned());
+    menu.set_readout(
+        "wardrobe.status",
+        "ready — press Scan wardrobe or toggle Strip".to_owned(),
+    );
     menu.set_readout("wardrobe.outfit", "not scanned".to_owned());
     menu.set_readout("wardrobe.worn", "not scanned".to_owned());
 }
@@ -466,7 +536,8 @@ pub fn tick() {
         let strip_was = LAST_STRIP_TOGGLE.swap(strip_now, Ordering::AcqRel);
         if strip_now != strip_was {
             req = Some(Request::StripClothes(strip_now));
-            *STRIP_CHANGED.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
+            *STRIP_CHANGED.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some(std::time::Instant::now());
         }
 
         let picked_char = menu
@@ -503,11 +574,17 @@ pub fn tick() {
         // The model list follows the chosen group.
         let group = picked_group(menu.choice("wardrobe.pedgroup"));
         let labels = crate::ped_models::GROUPS[group].2;
-        if !menu.options("wardrobe.pedmodel").is_some_and(|now| std::ptr::eq(now, labels)) {
+        if !menu
+            .options("wardrobe.pedmodel")
+            .is_some_and(|now| std::ptr::eq(now, labels))
+        {
             menu.replace_options("wardrobe.pedmodel", labels);
         }
         let picked_model = menu.choice("wardrobe.pedmodel").and_then(|label| {
-            crate::ped_models::GROUPS[group].1.iter().find(|m| m.label == label)
+            crate::ped_models::GROUPS[group]
+                .1
+                .iter()
+                .find(|m| m.label == label)
         });
         if menu.take_action("wardrobe.pedmodel.become") {
             req = picked_model.map(Request::SwapToModel);
@@ -586,7 +663,9 @@ pub fn script_thread_tick(image: usize) {
         Request::SpawnCharacter(ch) => handle_spawn_character(image, ch),
         Request::SwapToNearestPed => handle_swap_nearest_ped(image),
         Request::RestoreOriginalModel => handle_restore_original_model(image),
-        Request::SwapToModel(model) => begin_model_swap(image, model.label.to_owned(), model.key, None),
+        Request::SwapToModel(model) => {
+            begin_model_swap(image, model.label.to_owned(), model.key, None)
+        }
         Request::SpawnModel(model) => handle_spawn_model(image, model),
     };
     menu::set_readout("wardrobe.status", msg);
@@ -702,7 +781,9 @@ const PROTECTED_BODY_CATEGORIES: &[&str] = &[
 /// Returns `true` if `hash` matches a known body-part category that should
 /// never be removed when stripping clothing.
 pub fn is_protected_body_category(hash: u32) -> bool {
-    PROTECTED_BODY_CATEGORIES.iter().any(|&name| joaat(name) == hash)
+    PROTECTED_BODY_CATEGORIES
+        .iter()
+        .any(|&name| joaat(name) == hash)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -741,7 +822,10 @@ fn read_equipped_slots(image: usize, ped: usize) -> Vec<EquippedSlot> {
                 .and_then(|p| read_u32(p))
                 .unwrap_or(0);
             if cat_hash != 0 || item_hash != 0 {
-                slots.push(EquippedSlot { cat_hash, item_hash });
+                slots.push(EquippedSlot {
+                    cat_hash,
+                    item_hash,
+                });
             }
         }
     }
@@ -798,7 +882,7 @@ fn read_worn_items(image: usize, ped: usize) -> Vec<u32> {
 
 /// Reads all valid 32-bit outfit hashes for `ped`'s model from the engine's
 /// live outfit table (`image + 0x078A9640`, reversed from `0x00DDDF80`).
-fn read_model_outfits(image: usize, ped: usize) -> Vec<u32> {
+pub(crate) fn read_model_outfits(image: usize, ped: usize) -> Vec<u32> {
     let Some(model_info) = read_usize(ped + 0x20) else {
         return Vec::new();
     };
@@ -955,10 +1039,7 @@ fn refresh_readouts(image: usize, ped: usize, st: &mut WardrobeState) {
         )
     };
     menu::set_readout("wardrobe.outfit", outfit_text);
-    menu::set_readout(
-        "wardrobe.worn",
-        format!("{} item(s) worn", worn.len()),
-    );
+    menu::set_readout("wardrobe.worn", format!("{} item(s) worn", worn.len()));
 }
 
 /// Pure helper for wrapping outfit cycling (unit-tested).
@@ -1013,10 +1094,12 @@ fn handle_strip_nearby(image: usize) -> String {
         return "strip nearby: nobody within 40 m".to_owned();
     }
     let (mut removed, mut kept) = (0usize, 0usize);
-    for &ped in &peds {
+    for (n, &ped) in peds.iter().enumerate() {
         let Some(guid) = guid_of(image, ped) else {
             continue;
         };
+        // The first three people's clothing, before and after, for what the game refuses.
+        let before = (n < 3).then(|| read_equipped_slots(image, ped));
         for _pass in 0..3 {
             let worn = read_worn_items(image, ped);
             if worn.is_empty() {
@@ -1030,8 +1113,33 @@ fn handle_strip_nearby(image: usize) -> String {
         // No KNOCK_OFF_PED_PROP here: on NPCs it read through a null and crashed the game
         // (crash 2026-12-01 07:13, frame KNOCK_OFF_PED_PROP+0x65).
         kept += read_worn_items(image, ped).len();
+        if let Some(before) = before {
+            let after = read_equipped_slots(image, ped);
+            let list = |slots: &[EquippedSlot]| {
+                slots
+                    .iter()
+                    .map(|s| format!("{:08X}", s.cat_hash))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            let gone: Vec<String> = before
+                .iter()
+                .filter(|b| !after.iter().any(|a| a.cat_hash == b.cat_hash))
+                .map(|b| format!("{:08X}", b.cat_hash))
+                .collect();
+            crate::scan::log(&format!(
+                "wardrobe: strip nearby person {n}: {} slots before, {} after; came off: [{}]; stayed: [{}]",
+                before.len(),
+                after.len(),
+                gone.join(" "),
+                list(&after)
+            ));
+        }
     }
-    let msg = format!("strip nearby: {} peds, {removed} items off, {kept} the game kept", peds.len());
+    let msg = format!(
+        "strip nearby: {} peds, {removed} items off, {kept} the game kept",
+        peds.len()
+    );
     crate::scan::log(&format!("wardrobe: {msg}"));
     msg
 }
@@ -1166,7 +1274,11 @@ fn handle_strip_toggle(image: usize, strip: bool) -> String {
     let msg = if remaining.is_empty() {
         format!("stripped {total_removed} clothing slot(s)/item(s) + props (toggle OFF to restore)")
     } else {
-        let list: Vec<String> = remaining.iter().take(4).map(|h| format!("0x{h:08X}")).collect();
+        let list: Vec<String> = remaining
+            .iter()
+            .take(4)
+            .map(|h| format!("0x{h:08X}"))
+            .collect();
         format!(
             "stripped {total_removed} slot(s), but the game kept {} item(s): {} (toggle OFF to restore)",
             remaining.len(),
@@ -1246,7 +1358,10 @@ fn handle_remove_next_item(image: usize) -> String {
     remove_clothing_item(image, ped_guid, item_hash);
     st.remove_cursor = idx.wrapping_add(1);
     refresh_readouts(image, ped, &mut st);
-    let msg = format!("removed clothing item 0x{item_hash:08X} ({} left)", worn.len().saturating_sub(1));
+    let msg = format!(
+        "removed clothing item 0x{item_hash:08X} ({} left)",
+        worn.len().saturating_sub(1)
+    );
     notify(msg.clone());
     msg
 }
@@ -1296,7 +1411,10 @@ fn handle_clean_ped(image: usize) -> String {
 /// character's model is not registered in this chapter.
 /// Which group of [`crate::ped_models::GROUPS`] the menu shows.
 fn picked_group(label: Option<&str>) -> usize {
-    crate::ped_models::GROUPS.iter().position(|(title, ..)| Some(*title) == label).unwrap_or(0)
+    crate::ped_models::GROUPS
+        .iter()
+        .position(|(title, ..)| Some(*title) == label)
+        .unwrap_or(0)
 }
 
 /// Spawns a ped of one listed model in front of the player.
@@ -1305,10 +1423,23 @@ fn handle_spawn_model(image: usize, model: &'static crate::ped_models::PedModel)
         return "no player ped yet".to_owned();
     };
     if !crate::pedpool::model_valid_key(image, model.key) {
-        return format!("{} ({}) is not in this game version", model.label, model.name);
+        return format!(
+            "{} ({}) is not in this game version",
+            model.label, model.name
+        );
     }
-    crate::scan::log(&format!("wardrobe: async ped spawn '{}' key 0x{:016X}", model.name, model.key));
-    start_spawn(image, SpawnKind::Ped, model.label.to_owned(), model.key, pos, heading)
+    crate::scan::log(&format!(
+        "wardrobe: async ped spawn '{}' key 0x{:016X}",
+        model.name, model.key
+    ));
+    start_spawn(
+        image,
+        SpawnKind::Ped,
+        model.label.to_owned(),
+        model.key,
+        pos,
+        heading,
+    )
 }
 
 fn handle_spawn_character(image: usize, ch: &'static CharacterEntry) -> String {
@@ -1630,7 +1761,9 @@ fn handle_swap_character(image: usize, ch: &'static CharacterEntry) -> String {
     let secondary = secondary_character_hash(image);
     crate::scan::log(&format!(
         "wardrobe: character hash before {} after {}, ped model {:X?} -> {:X?}, target char {:08X} model-name {:08X}, secondary char {:X?}",
-        before.map(|h| format!("{h:08X}")).unwrap_or_else(|| "none".to_owned()),
+        before
+            .map(|h| format!("{h:08X}"))
+            .unwrap_or_else(|| "none".to_owned()),
         player_character_hash(image)
             .map(|h| format!("{h:08X}"))
             .unwrap_or_else(|| "none".to_owned()),
@@ -2088,7 +2221,9 @@ fn start_perschar_swap(image: usize) {
         .and_then(|value| value.split(':').nth(1).map(str::to_owned))
         .unwrap_or_else(|| "Lucia".to_owned());
     let Some(ch) = character_by_label(&label) else {
-        crate::scan::log(&format!("wardrobe: perschar swap has no character '{label}'"));
+        crate::scan::log(&format!(
+            "wardrobe: perschar swap has no character '{label}'"
+        ));
         return;
     };
     if let Ok(mut slot) = PERSCHAR_SWAP.lock() {
@@ -2124,15 +2259,17 @@ fn step_perschar_swap(image: usize) {
         return;
     }
     if now >= pending.deadline {
-        crate::scan::log(&format!("wardrobe: perschar swap for {} timed out", pending.label));
+        crate::scan::log(&format!(
+            "wardrobe: perschar swap for {} timed out",
+            pending.label
+        ));
         return;
     }
 
     match pending.phase {
         0 => {
             let mut by_name = [u64::from(pending.perschar_hash)];
-            let mut perschar =
-                invoke_slots(image, SCRIPT_PERSCHAR_BY_NAME_RVA, &mut by_name, 2);
+            let mut perschar = invoke_slots(image, SCRIPT_PERSCHAR_BY_NAME_RVA, &mut by_name, 2);
             crate::scan::log(&format!(
                 "wardrobe: perschar by name 0x{:08X} -> {:016X}:{:016X}",
                 pending.perschar_hash, perschar[0], perschar[1]
@@ -2205,7 +2342,10 @@ fn step_perschar_swap(image: usize) {
                 crate::pedpool::player_ped_ref(image),
                 player_model_key(image)
             ));
-            let msg = format!("perschar swap: controlling {} ({target_ptr:X})", pending.label);
+            let msg = format!(
+                "perschar swap: controlling {} ({target_ptr:X})",
+                pending.label
+            );
             menu::set_readout("wardrobe.status", msg.clone());
             notify(msg);
         }
@@ -2574,8 +2714,8 @@ fn step_pending_character_change(image: usize) {
     pending.next_check = now + Duration::from_millis(250);
 
     let character_changed = player_character_hash(image) == Some(pending.char_hash);
-    let model_changed = pending.target_model_key != 0
-        && player_model_key(image) == Some(pending.target_model_key);
+    let model_changed =
+        pending.target_model_key != 0 && player_model_key(image) == Some(pending.target_model_key);
     if character_changed || model_changed {
         let msg = format!(
             "switched player character to {} (hash changed: {character_changed}, model changed: {model_changed})",
@@ -2644,7 +2784,10 @@ fn begin_character_model_swap(image: usize, ch: &'static CharacterEntry) -> Stri
             next_check: Instant::now(),
         });
     }
-    let msg = format!("{spawn_msg}; changing model once {} is in the world", ch.label);
+    let msg = format!(
+        "{spawn_msg}; changing model once {} is in the world",
+        ch.label
+    );
     notify(msg.clone());
     msg
 }
@@ -2690,13 +2833,13 @@ fn find_ped_model_key(image: usize, model_hash: u32) -> Option<u64> {
             // `guid_of` is expensive and the guid pool is small; only look up
             // peds near the player (the spawn point is four metres ahead).
             let near = player_pos
-                .and_then(|pp| entity_world_pos_raw(image, ped).map(|p| {
-                    ((p[0] - pp[0]).powi(2)
-                        + (p[1] - pp[1]).powi(2)
-                        + (p[2] - pp[2]).powi(2))
-                    .sqrt()
-                        < 25.0
-                }))
+                .and_then(|pp| {
+                    entity_world_pos_raw(image, ped).map(|p| {
+                        ((p[0] - pp[0]).powi(2) + (p[1] - pp[1]).powi(2) + (p[2] - pp[2]).powi(2))
+                            .sqrt()
+                            < 25.0
+                    })
+                })
                 .unwrap_or(false);
             if !near {
                 continue;
@@ -2745,12 +2888,7 @@ fn step_pending_character_swap(image: usize) {
     }
 
     let msg = match key {
-        Some(key) => begin_model_swap(
-            image,
-            pending.label.clone(),
-            key,
-            Some(pending.model_hash),
-        ),
+        Some(key) => begin_model_swap(image, pending.label.clone(), key, Some(pending.model_hash)),
         // Last resort for a character whose ped never appeared: let the engine
         // try the 32-bit hash on its own.
         None => begin_model_swap(
@@ -2841,10 +2979,10 @@ fn handle_restore_original_model(image: usize) -> String {
             return msg;
         }
     }
-    let orig = state()
-        .lock()
-        .ok()
-        .and_then(|st| st.original_model_key.map(|key| (key, st.original_model_hash)));
+    let orig = state().lock().ok().and_then(|st| {
+        st.original_model_key
+            .map(|key| (key, st.original_model_hash))
+    });
     let Some((key, hash)) = orig else {
         return "original model was not changed yet".to_owned();
     };
@@ -2858,8 +2996,14 @@ mod tests {
     #[test]
     fn character_catalog_matches_labels_and_has_story_leads() {
         assert_eq!(CHARACTERS.len(), CHARACTER_LABELS.len());
-        assert_eq!(character_by_label("Jason").map(|c| c.perschar_hash), Some(0x072B_3FF4));
-        assert_eq!(character_by_label("Lucia").map(|c| c.perschar_hash), Some(0xD058_819F));
+        assert_eq!(
+            character_by_label("Jason").map(|c| c.perschar_hash),
+            Some(0x072B_3FF4)
+        );
+        assert_eq!(
+            character_by_label("Lucia").map(|c| c.perschar_hash),
+            Some(0xD058_819F)
+        );
         assert!(character_by_label("Unknown").is_none());
     }
 

@@ -401,6 +401,7 @@ pub fn script_thread_tick(image: usize, thread: usize) {
     step_collection_scan(image, thread);
     step_item_check(image);
     step_my_set(image, thread);
+    step_guard_ammo(image);
 
     if !PENDING_FLAG.swap(false, Ordering::AcqRel) {
         return;
@@ -522,7 +523,58 @@ fn inventory_ped_ref(image: usize) -> Option<[u64; 2]> {
 /// Gives the Weapons page's selected loadout (the first one when none is picked) to a ped
 /// that is not the player: an armed guard (`spawner.guards`). The same handler call as the
 /// player's loadouts, with the spawned ped's reference.
+/// The guard loadout: a pistol, an assault rifle and a shotgun, as the game itself files
+/// them (pistol group 0x18D5FA97, rifle group 0x39D5C192, shotgun group 0x33431399 in the
+/// give-weapons scan, 2026-12-06). The rifle is put in their hands.
+const GUARD_PISTOL: u32 = 0x5875_B5DC;
+const GUARD_RIFLE: u32 = 0x298D_4E30;
+const GUARD_SHOTGUN: u32 = 0xF238_661C;
+const GUARD_GUNS: [u32; 3] = [GUARD_PISTOL, GUARD_RIFLE, GUARD_SHOTGUN];
+
+/// Armed people waiting for their ammunition and the rifle in hand (the items arrive a
+/// frame or two after the give): each is seen to twice, 0.3 s and 1.5 s after.
+static GUARD_AMMO: Mutex<Vec<([u64; 2], Instant, u8)>> = Mutex::new(Vec::new());
+
+fn step_guard_ammo(image: usize) {
+    let now = Instant::now();
+    let mut list = GUARD_AMMO.lock().unwrap_or_else(|e| e.into_inner());
+    for (guid, at, done) in list.iter_mut() {
+        let due = *at + if *done == 0 { Duration::from_millis(300) } else { Duration::from_millis(1500) };
+        if now >= due {
+            fill_ammo(image, *guid, &GUARD_GUNS);
+            equip(image, *guid, GUARD_RIFLE);
+            *done += 1;
+        }
+    }
+    list.retain(|g| g.2 < 2);
+}
+
+/// Arms a bodyguard (or, so neither side has the edge, a gang-war enemy, or a Soul Stone
+/// guard): the pistol, assault rifle and shotgun at once through the game's item give, then
+/// ammunition and the rifle in hand. Outside a script tick, the Weapons page's loadout instead.
 pub(crate) fn arm_ped(image: usize, guid: [u64; 2]) -> String {
+    let thread = crate::scriptvm::current_thread();
+    if thread != 0 {
+        let given = GUARD_GUNS
+            .iter()
+            .filter(|&&w| crate::scriptvm::give_item_to_ped(image, thread, guid, w, 1).is_ok())
+            .count();
+        if given > 0 {
+            GUARD_AMMO
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((guid, Instant::now(), 0));
+            crate::scan::log(&format!(
+                "weapons: guard {:016x}:{:016x} given {given} of 3 guns (pistol, rifle, shotgun)",
+                guid[0], guid[1]
+            ));
+            return "a pistol, an assault rifle and a shotgun".to_owned();
+        }
+    }
+    arm_with_collection(image, guid)
+}
+
+fn arm_with_collection(image: usize, guid: [u64; 2]) -> String {
     let picked = menu::global().choice("weapons.collection");
     let Some(entry) = picked
         .and_then(|label| COLLECTIONS.iter().find(|c| c.label == label))

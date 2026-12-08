@@ -9,18 +9,18 @@
 //! `IS_ENTITY_PLAYING_ANIM` reads back whether the game runs it. Only clips the
 //! base game ships are listed; the ported emotes live in an asset pack.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::menu::{self, Entry, Page};
 use crate::pedpool::{notify, player_ped_ref};
 
-const REQUEST_ANIM_DICT_RVA: usize = 0x0446_9DE0;
-const HAS_ANIM_DICT_LOADED_RVA: usize = 0x0446_9400;
-const PLAY_ENTITY_SCRIPTED_ANIM_RVA: usize = 0x044C_15B0;
-const STOP_ANIM_TASK_RVA: usize = 0x044C_41A0;
-const IS_ENTITY_PLAYING_ANIM_RVA: usize = 0x03C0_E3E0;
+pub(crate) const REQUEST_ANIM_DICT_RVA: usize = 0x0446_9DE0;
+pub(crate) const HAS_ANIM_DICT_LOADED_RVA: usize = 0x0446_9400;
+pub(crate) const PLAY_ENTITY_SCRIPTED_ANIM_RVA: usize = 0x044C_15B0;
+pub(crate) const STOP_ANIM_TASK_RVA: usize = 0x044C_41A0;
+pub(crate) const IS_ENTITY_PLAYING_ANIM_RVA: usize = 0x03C0_E3E0;
 
 struct Clip {
     label: &'static str,
@@ -31,29 +31,89 @@ struct Clip {
 const CLIPS: &[Clip] = &[
     // Ported emotes: they play the real dance only with the asset-port anim
     // package installed; on an original anim.rpf these rows are base-game clips.
-    Clip { label: "Take the L", dict: "gameplay@locomotion@male_character@jason@special@dance@edm@relationship@with_lucia@style_a@loop", clip: "jason_0_loop_lf" },
-    Clip { label: "Billy Bounce", dict: "scripted@non_interactive_events@group@workouts@tai_chi@4g", clip: "idle_01_taichi_ped_00" },
-    Clip { label: "Twerk", dict: "scripted@non_interactive_events@group@workouts@tai_chi@4g", clip: "action_tai_chi_4g_ped_00" },
-    Clip { label: "Dance (rock)", dict: "ambient@scenarios@stand@dance@rock@sexy@high@male_a@average@base", clip: "base" },
-    Clip { label: "Dance (techno)", dict: "ambient@scenarios@stand@dance@techno@handsinair@max@male_a@average@base", clip: "base" },
-    Clip { label: "Dance (latin)", dict: "ambient@scenarios@stand@dance@latin@sexy@high@male_a@average@base", clip: "base" },
-    Clip { label: "Dance (hip-hop)", dict: "ambient@scenarios@stand@dance@hiphop@sexy@low@male_a@average@base", clip: "base" },
-    Clip { label: "Dance (cringe)", dict: "ambient@scenarios@stand@dance@techno@cringe@max@male_a@average@base", clip: "base" },
-    Clip { label: "Cheer", dict: "ambient@scenarios@stand@cheer@male_a@average@base", clip: "base" },
-    Clip { label: "Push-ups", dict: "ambient@scenarios@kneel@pushups@ground@male_a@average@base", clip: "base" },
-    Clip { label: "Sit-ups", dict: "ambient@scenarios@lying@ground@situps@male_a@average@base", clip: "base" },
-    Clip { label: "Yoga", dict: "ambient@scenarios@sit@ground@yoga@male_a@average@base", clip: "base" },
-    Clip { label: "Stretch", dict: "ambient@scenarios@stand@stretch@arms@male_a@average@base", clip: "base" },
-    Clip { label: "Selfie", dict: "ambient@scenarios@stand@mirror@selfie@male_a@average@base", clip: "base" },
-    Clip { label: "Smoke", dict: "ambient@scenarios@stand@smoke@male_a@average@base", clip: "base" },
+    Clip {
+        label: "Take the L",
+        dict: "gameplay@locomotion@male_character@jason@special@dance@edm@relationship@with_lucia@style_a@loop",
+        clip: "jason_0_loop_lf",
+    },
+    Clip {
+        label: "Billy Bounce",
+        dict: "scripted@non_interactive_events@group@workouts@tai_chi@4g",
+        clip: "idle_01_taichi_ped_00",
+    },
+    Clip {
+        label: "Twerk",
+        dict: "scripted@non_interactive_events@group@workouts@tai_chi@4g",
+        clip: "action_tai_chi_4g_ped_00",
+    },
+    Clip {
+        label: "Dance (rock)",
+        dict: "ambient@scenarios@stand@dance@rock@sexy@high@male_a@average@base",
+        clip: "base",
+    },
+    Clip {
+        label: "Dance (techno)",
+        dict: "ambient@scenarios@stand@dance@techno@handsinair@max@male_a@average@base",
+        clip: "base",
+    },
+    Clip {
+        label: "Dance (latin)",
+        dict: "ambient@scenarios@stand@dance@latin@sexy@high@male_a@average@base",
+        clip: "base",
+    },
+    Clip {
+        label: "Dance (hip-hop)",
+        dict: "ambient@scenarios@stand@dance@hiphop@sexy@low@male_a@average@base",
+        clip: "base",
+    },
+    Clip {
+        label: "Dance (cringe)",
+        dict: "ambient@scenarios@stand@dance@techno@cringe@max@male_a@average@base",
+        clip: "base",
+    },
+    Clip {
+        label: "Cheer",
+        dict: "ambient@scenarios@stand@cheer@male_a@average@base",
+        clip: "base",
+    },
+    Clip {
+        label: "Push-ups",
+        dict: "ambient@scenarios@kneel@pushups@ground@male_a@average@base",
+        clip: "base",
+    },
+    Clip {
+        label: "Sit-ups",
+        dict: "ambient@scenarios@lying@ground@situps@male_a@average@base",
+        clip: "base",
+    },
+    Clip {
+        label: "Yoga",
+        dict: "ambient@scenarios@sit@ground@yoga@male_a@average@base",
+        clip: "base",
+    },
+    Clip {
+        label: "Stretch",
+        dict: "ambient@scenarios@stand@stretch@arms@male_a@average@base",
+        clip: "base",
+    },
+    Clip {
+        label: "Selfie",
+        dict: "ambient@scenarios@stand@mirror@selfie@male_a@average@base",
+        clip: "base",
+    },
+    Clip {
+        label: "Smoke",
+        dict: "ambient@scenarios@stand@smoke@male_a@average@base",
+        clip: "base",
+    },
 ];
 
 /// The scripts' animation parameter class, 16-aligned like the game's.
 #[repr(C, align(16))]
-struct Params([u8; 0x90]);
+pub(crate) struct Params(pub(crate) [u8; 0x90]);
 
 impl Params {
-    fn new(dict: u32, clip: u32) -> Self {
+    pub(crate) fn new(dict: u32, clip: u32) -> Self {
         let mut p = Params([0; 0x90]);
         p.put_u32(0x08, dict);
         p.put_u32(0x0C, clip);
@@ -92,7 +152,9 @@ pub fn install(menu: &mut menu::Menu) {
             .with(Entry::Choice("emotes.clip"))
             .with(Entry::Action("emotes.play"))
             .with(Entry::Action("emotes.stop"))
-            .with(Entry::Note("clips are the base game's; the dictionary streams first")),
+            .with(Entry::Note(
+                "clips are the base game's; the dictionary streams first",
+            )),
     );
     menu.set_options("emotes.clip", LABELS);
     menu.set_choice("emotes.clip", "Dance (rock)");
@@ -157,7 +219,11 @@ pub fn tick() {
             .choice("emotes.clip")
             .and_then(|label| CLIPS.iter().position(|c| c.label == label))
             .unwrap_or(0);
-        (index, menu.take_action("emotes.play"), menu.take_action("emotes.stop"))
+        (
+            index,
+            menu.take_action("emotes.play"),
+            menu.take_action("emotes.stop"),
+        )
     };
     if play {
         if let Ok(mut slot) = STAGE.lock() {
@@ -223,18 +289,30 @@ pub fn script_thread_tick(image: usize) {
             let clip = &CLIPS[index];
             let dict = joaat(clip.dict) as u64;
             let mut args = [dict];
-            let loaded =
-                crate::natives::call_or(image, "HAS_ANIM_DICT_LOADED", HAS_ANIM_DICT_LOADED_RVA, &mut args, 1)
-                    [0]
-                    & 0xFF
-                    != 0;
+            let loaded = crate::natives::call_or(
+                image,
+                "HAS_ANIM_DICT_LOADED",
+                HAS_ANIM_DICT_LOADED_RVA,
+                &mut args,
+                1,
+            )[0] & 0xFF
+                != 0;
             if !loaded {
                 if since.elapsed() >= Duration::from_secs(8) {
-                    set_status(&format!("{}: dictionary not streaming in this build", clip.label));
+                    set_status(&format!(
+                        "{}: dictionary not streaming in this build",
+                        clip.label
+                    ));
                     return;
                 }
                 let mut args = [dict];
-                crate::natives::call_or(image, "REQUEST_ANIM_DICT", REQUEST_ANIM_DICT_RVA, &mut args, 0);
+                crate::natives::call_or(
+                    image,
+                    "REQUEST_ANIM_DICT",
+                    REQUEST_ANIM_DICT_RVA,
+                    &mut args,
+                    0,
+                );
                 if let Ok(mut slot) = STAGE.lock() {
                     *slot = Some(Stage::Loading { index, since });
                 }
@@ -284,20 +362,23 @@ pub fn script_thread_tick(image: usize) {
                 IS_ENTITY_PLAYING_ANIM_RVA,
                 &mut args,
                 1,
-            )[0]
-                & 0xFF
+            )[0] & 0xFF
                 != 0;
             set_status(&format!(
                 "{}: {}",
                 clip.label,
-                if playing { "plays (read back)" } else { "did not start" }
+                if playing {
+                    "plays (read back)"
+                } else {
+                    "did not start"
+                }
             ));
         }
     }
 }
 
 /// The game's lowercase joaat, the hash space clip and dictionary names live in.
-const fn joaat(text: &str) -> u32 {
+pub(crate) const fn joaat(text: &str) -> u32 {
     let bytes = text.as_bytes();
     let mut hash = 0u32;
     let mut i = 0;

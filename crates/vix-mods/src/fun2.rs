@@ -75,7 +75,6 @@ static TICKS: AtomicU64 = AtomicU64::new(0);
 
 pub fn install(menu: &mut menu::Menu) {
     if let Some(page) = menu.pages.iter_mut().find(|p| p.name == "World") {
-        page.entries.push(Entry::Toggle("fun.fastday"));
         page.entries.push(Entry::Toggle("fun.storm"));
     }
 }

@@ -256,7 +256,10 @@ impl Menu {
     /// Swaps a choice's options for another list (a list that depends on another
     /// choice). The selected label stays selected if the new list has it.
     pub fn replace_options(&mut self, name: &'static str, options: &'static [&'static str]) {
-        let keep = self.choice(name).and_then(|label| options.iter().position(|o| *o == label)).unwrap_or(0);
+        let keep = self
+            .choice(name)
+            .and_then(|label| options.iter().position(|o| *o == label))
+            .unwrap_or(0);
         self.choices.insert(name, (options, keep));
     }
 
@@ -512,8 +515,13 @@ impl Menu {
         const SAME_GAP: Duration = Duration::from_millis(600);
         const ANY_GAP: Duration = Duration::from_millis(150);
         let waiting = self.actions.get(name).copied().unwrap_or(false);
-        let same = self.fired.get(name).is_some_and(|at| now.saturating_duration_since(*at) < SAME_GAP);
-        let any = self.last_fired.is_some_and(|at| now.saturating_duration_since(at) < ANY_GAP);
+        let same = self
+            .fired
+            .get(name)
+            .is_some_and(|at| now.saturating_duration_since(*at) < SAME_GAP);
+        let any = self
+            .last_fired
+            .is_some_and(|at| now.saturating_duration_since(at) < ANY_GAP);
         if waiting || same || any {
             return false;
         }
@@ -647,7 +655,10 @@ impl Menu {
         }
         // Keep a copy of the current file before applying the import.
         if let Ok(current) = std::fs::read_to_string(settings_path()) {
-            let _ = std::fs::write(exports_dir().join(format!("pre-import-{}.cfg", stamp())), current);
+            let _ = std::fs::write(
+                exports_dir().join(format!("pre-import-{}.cfg", stamp())),
+                current,
+            );
         }
         let report = self.apply_settings(&text);
         self.dirty = true;
@@ -673,7 +684,9 @@ impl Menu {
     /// Every toggle and choice as text, one per line.
     pub fn settings_text(&self) -> String {
         let mut out = String::from("# mod menu settings\n");
-        out.push_str(&format!("format={CONFIG_FORMAT}\nversion={VERSION}\nschema=1\n"));
+        out.push_str(&format!(
+            "format={CONFIG_FORMAT}\nversion={VERSION}\nschema=1\n"
+        ));
         for (name, value) in &self.toggles {
             out.push_str(&format!("toggle {name}={}\n", u8::from(*value)));
         }
@@ -713,12 +726,19 @@ impl Menu {
                 continue;
             };
             let applied = match kind {
-                "toggle" => self.toggles.get_mut(name).map(|slot| *slot = value == "1").is_some(),
+                "toggle" => self
+                    .toggles
+                    .get_mut(name)
+                    .map(|slot| *slot = value == "1")
+                    .is_some(),
                 "choice" => self
                     .choices
                     .get_mut(name)
                     .and_then(|(options, index)| {
-                        options.iter().position(|o| *o == value).map(|at| *index = at)
+                        options
+                            .iter()
+                            .position(|o| *o == value)
+                            .map(|at| *index = at)
                     })
                     .is_some(),
                 _ => false,
@@ -877,7 +897,10 @@ impl Menu {
             .choice("overlay.toast.seconds")
             .and_then(|s| s.parse().ok())
             .unwrap_or(1.5);
-        self.toast = Some((text.into(), Instant::now() + Duration::from_secs_f32(seconds)));
+        self.toast = Some((
+            text.into(),
+            Instant::now() + Duration::from_secs_f32(seconds),
+        ));
     }
 
     /// The message to draw now, if one is showing.
@@ -948,7 +971,11 @@ impl Menu {
         }
         if self.toggles.get("menu.footer").copied().unwrap_or(true) {
             let fps = fit(self.readout("fps"), 18);
-            out.push(Line::both(format!("mod menu v{VERSION}"), fps, Kind::Footer));
+            out.push(Line::both(
+                format!("mod menu v{VERSION}"),
+                fps,
+                Kind::Footer,
+            ));
         }
         if self.toggles.get("menu.hints").copied().unwrap_or(true) {
             let hint = page
@@ -1142,7 +1169,11 @@ fn label(entry: &Entry) -> String {
     if name.starts_with("vehicle.summon.") {
         return "Summon selected".to_owned();
     }
-    if let Some(known) = crate::more::label(name).or_else(|| crate::tricks::label(name)).or_else(|| crate::sticky::label(name)).or_else(|| crate::camprobe::label(name)) {
+    if let Some(known) = crate::more::label(name)
+        .or_else(|| crate::tricks::label(name))
+        .or_else(|| crate::sticky::label(name))
+        .or_else(|| crate::camprobe::label(name))
+    {
         return known.to_owned();
     }
     let known = match name {
@@ -1317,9 +1348,33 @@ fn label(entry: &Entry) -> String {
         "extras.tp.forward" => "Teleport forward",
         "extras.tp.objective" => "Teleport to mission objective",
         "extras.physgun" => "Physics gun (E grabs someone)",
+        "extras.headpop" => "Head pop power (B)",
+        "gauntlet.power" => "Power Stone: shockwave",
+        "gauntlet.space" => "Space Stone: teleport where you look",
+        "gauntlet.reality" => "Reality Stone: bend gravity",
+        "gauntlet.soul" => "Soul Stone: bind souls",
+        "gauntlet.time" => "Time Stone: slow time",
+        "gauntlet.mind" => "Mind Stone: turn them on each other",
+        "gauntlet.snap" => "The Snap",
+        "extras.headpop.shots" => "Pop on headshot",
         "fun4.gravity" => "World gravity",
         "fun4.rain" => "Rain",
         "fun4.wind" => "Wind",
+        "world.winddir" => "Wind direction",
+        "world.sea" => "Sea",
+        "world.impacts" => "Bullet hit size",
+        "world.farlights" => "Distant city lights off",
+        "world.daylength" => "Day length",
+        "supes.laser" => "Laser eyes (hold H)",
+        "supes.chain" => "Chain reaction pops",
+        "supes.slam" => "Hulk slam",
+        "supes.cannon" => "Human cannon (U)",
+        "supes.carlauncher" => "Car launcher gun",
+        "skydive.height" => "Skydive height",
+        "skydive.go" => "Skydive!",
+        "skydive.nolimit" => "Sky limit off",
+        "skyjet.spawn" => "Spawn frozen jet in the sky",
+        "skyjet.drop" => "Drop the jet",
         "fun4.float" => "Float people",
         "fun4.ground" => "Give people gravity back",
         "fun4.carpower" => "Car power",
@@ -1429,43 +1484,101 @@ fn hint(entry: &Entry) -> &'static str {
     if let Some(line) = feature_hint(entry) {
         return line;
     }
-    if let Some(line) = crate::more::hint(entry).or_else(|| crate::tricks::hint(entry)).or_else(|| crate::sticky::hint(entry)).or_else(|| crate::camprobe::hint(entry)) {
+    if let Some(line) = crate::more::hint(entry)
+        .or_else(|| crate::tricks::hint(entry))
+        .or_else(|| crate::sticky::hint(entry))
+        .or_else(|| crate::camprobe::hint(entry))
+    {
         return line;
     }
     match entry {
-        Entry::Action("extras.pop.relearn") => "Forgets the head bone; shoot someone in the head, then press Pop heads",
-        Entry::Action("extras.dismember") => "Tries to break the people around you apart, by the method chosen below",
-        Entry::Choice("extras.dismember.how") => "Which way Dismember tries; try each, one may crash or do nothing",
-        Entry::Choice("extras.bulletpower") => "Your guns hit people this many times harder (one shot counts as several)",
-        Entry::Action("extras.gangwar") => "Your squad of 3 against 4 armed enemies (your saved model, or random people)",
-        Entry::Choice("extras.boom.type") => "Which kind of blast every explosion here makes; try others for gore",
+        Entry::Action("extras.pop.relearn") => {
+            "Forgets the head bone; shoot someone in the head, then press Pop heads"
+        }
+        Entry::Action("extras.dismember") => {
+            "Pops the heads of everyone around you (Head pop), or the method chosen below"
+        }
+        Entry::Choice("extras.dismember.how") => {
+            "Head pop: 40 shotgun rounds at once into each head. Shotgun blast: the same with your own shotgun. Unseen car: a hidden parked car dropped on the head. Force blow: a push, no collision. The rest: older tries"
+        }
+        Entry::Choice("extras.bulletpower") => {
+            "Your guns hit people this many times harder (one shot counts as several)"
+        }
+        Entry::Action("extras.gangwar") => {
+            "Your squad of 3 against 4 armed enemies (your saved model, or random people)"
+        }
+        Entry::Choice("extras.boom.type") => {
+            "Which kind of blast every explosion here makes; try others for gore"
+        }
         Entry::Choice("extras.boom.power") => "How strong every explosion here is",
         Entry::Toggle("extras.meteor") => "Explosions rain down around you (never within 10 m)",
-        Entry::Toggle("extras.blackhole") => "Up to 12 nearby cars swirl into a vortex in front of you",
+        Entry::Toggle("extras.blackhole") => {
+            "Up to 12 nearby cars swirl into a vortex in front of you"
+        }
         Entry::Action("extras.airstrike") => "A carpet of explosions on your map marker",
         Entry::Toggle("extras.nitro") => "In a vehicle, hold N for a rocket boost",
-        Entry::Choice("fun4.gravity") => "How hard everything falls: the game's gravity, low, very low, or none",
+        Entry::Choice("fun4.gravity") => {
+            "How hard everything falls: the game's gravity, low, very low, or none"
+        }
         Entry::Choice("fun4.rain") => "Makes it rain this hard (Game's gives the weather back)",
         Entry::Choice("fun4.wind") => "Makes the wind blow this hard (Game's gives it back)",
+        Entry::Choice("world.winddir") => "Which way the wind blows; Spinning turns it all the way round every 20 s",
+        Entry::Choice("world.sea") => "How rough the sea is, from glass calm to tsunami waves (Game's gives it back)",
+        Entry::Choice("world.impacts") => "How big the dust and sparks are where bullets hit",
+        Entry::Toggle("world.farlights") => "Turns off the lights of the far-away city, so the skyline goes dark at night",
+        Entry::Choice("world.daylength") => "How long a game day takes, from real time (24 hours) to ten times faster",
+        Entry::Toggle("supes.laser") => "Hold H and look at anyone, however far: their head pops and they catch fire",
+        Entry::Toggle("supes.chain") => "Every head that pops sets off the nearest person within 5 m half a second later",
+        Entry::Toggle("supes.slam") => "Land from a jump or a fall and everyone and every car around you is thrown; the higher, the bigger. No fall damage",
+        Entry::Choice("skydive.height") => "How high above you the skydive starts",
+        Entry::Action("skydive.go") => "Puts you the chosen height up, falling. No fall damage until just after you land",
+        Entry::Action("skyjet.spawn") => "A Jet 2 hangs frozen and solid at the Skydive height above you, and you land on top of it. No fall damage until you are back on the ground",
+        Entry::Action("skyjet.drop") => "Unfreezes the sky jet: it falls, with you on it if you stay",
+        Entry::Toggle("skydive.nolimit") => "If the game stops you short of the height, you are flown the rest of the way up",
+        Entry::Toggle("supes.carlauncher") => "Every shot you fire also fires the nearest empty car where you aim; it blows up on whatever it hits",
+        Entry::Toggle("supes.cannon") => "Press U: the nearest person is fired where you aim, like a missile",
         Entry::Action("fun4.float") => "The people around you lose their gravity and drift up",
         Entry::Action("fun4.ground") => "Gives the floating people their gravity back",
         Entry::Choice("fun4.carpower") => "Engine power of the car you are in, held while chosen",
         Entry::Toggle("fun4.wheelie") => "The car you are in can pull wheelies",
         Entry::Action("fun4.tyres") => "Bursts every tyre on the cars around you",
         Entry::Action("fun4.touchboom") => "The cars around you blow up when anything hits them",
-        Entry::Toggle("extras.physgun") => "Look at anyone, alive or dead, and press E (or the middle mouse button) to grab them where you look; they follow your aim and stay alive. E drops, left click throws",
-        Entry::Action("extras.tp.objective") => "To the mission's marker on the map; press again for the next marker if it picked the wrong one",
+        Entry::Action("gauntlet.power") => "Blasts everyone within 40 m away from you",
+        Entry::Action("gauntlet.space") => "Takes you to where your crosshair meets the ground, up to 150 m",
+        Entry::Toggle("gauntlet.reality") => "Gravity nearly off; the people around you float up",
+        Entry::Action("gauntlet.soul") => "Up to four people near you join you, armed, as bodyguards",
+        Entry::Toggle("gauntlet.time") => "Everything slows to a third of its speed",
+        Entry::Action("gauntlet.mind") => "Everyone within 60 m turns on each other",
+        Entry::Action("gauntlet.snap") => "Half the people within 60 m fade to dust",
+        Entry::Toggle("extras.headpop") => {
+            "Press B: everyone within 10 feet of you, alive or dead, has their head popped. No aiming, no gun shown"
+        }
+        Entry::Toggle("extras.headpop.shots") => {
+            "Any headshot of yours pops the head in one hit, dead bodies too"
+        }
+        Entry::Toggle("extras.physgun") => {
+            "Look at anyone, alive or dead, and press E (or the middle mouse button) to grab them where you look; they follow your aim and stay alive. E drops, left click throws"
+        }
+        Entry::Action("extras.tp.objective") => {
+            "To the mission's marker on the map; press again for the next marker if it picked the wrong one"
+        }
         Entry::Action("fun.riot") => "The people around you fight each other",
         Entry::Action("fun.handsup") => "The people around you put their hands up for 15 s",
         Entry::Action("fun.fire") => "Sets the people around you on fire",
         Entry::Action("fun.drunk") => "Makes the people around you drunk",
-        Entry::Action("fun.lightning") => "Lightning and a blast on the nearest person (8 m away or more)",
+        Entry::Action("fun.lightning") => {
+            "Lightning and a blast on the nearest person (8 m away or more)"
+        }
         Entry::Action("fun.carpet") => "Ten explosions in a line straight ahead of you",
         Entry::Action("fun.shockwave") => "Throws the cars around you away from you",
-        Entry::Toggle("fun.floatcars") => "Up to 12 nearby cars hang in the air until you switch it off",
+        Entry::Toggle("fun.floatcars") => {
+            "Up to 12 nearby cars hang in the air until you switch it off"
+        }
         Entry::Choice("fun.traffic") => "How many cars the game makes",
         Entry::Choice("fun.people") => "How many people the game makes",
-        Entry::Submenu("People") => "Spawn people and animals, and give orders to the people around you",
+        Entry::Submenu("People") => {
+            "Spawn people and animals, and give orders to the people around you"
+        }
         Entry::Submenu("Teleport") => "Waypoint, saved spots, steps, rewind, the other character",
         Entry::Submenu("Car Tricks") => "Cars that circle you, follow you, bounce, shake and more",
         Entry::Action("fun.attackme") => "The people around you attack you",
@@ -1478,7 +1591,9 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Action("fun.ghost") => "Makes the people around you see-through",
         Entry::Action("fun.solid") => "Makes the people around you look normal again",
         Entry::Toggle("fun.orbit") => "Up to 12 nearby cars fly in a circle around you",
-        Entry::Toggle("fun.follow") => "Up to 12 nearby cars slide after you (never closer than 10 m)",
+        Entry::Toggle("fun.follow") => {
+            "Up to 12 nearby cars slide after you (never closer than 10 m)"
+        }
         Entry::Toggle("fun.bounce") => "Up to 12 nearby cars hop up and down",
         Entry::Toggle("fun.quake") => "Up to 12 nearby cars shake about",
         Entry::Action("fun.cars.go") => "Nearby cars shoot forward",
@@ -1492,8 +1607,12 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Toggle("fun.chaos") => "Something random happens every 12 s",
         Entry::Toggle("fun.fastday") => "A whole day goes by in about a minute and a half",
         Entry::Toggle("fun.storm") => "Lightning flashes all around you",
-        Entry::Toggle("grenade.learn") => "Switch on, throw one frag grenade: the menu learns its blast",
-        Entry::Toggle("fun.quickkeys") => "Number pad: 1 lightning 2 carpet 3 nuke 4 shockwave 5 riot 6 launch 7/8 freeze 9 dismember 0 slow",
+        Entry::Toggle("grenade.learn") => {
+            "Switch on, throw one frag grenade: the menu learns its blast"
+        }
+        Entry::Toggle("fun.quickkeys") => {
+            "Number pad: 1 lightning 2 carpet 3 nuke 4 shockwave 5 riot 6 launch 7/8 freeze 9 dismember 0 slow"
+        }
         Entry::Action("fun.nuke") => "A huge blast 60 m ahead of you, spreading outwards",
         Entry::Toggle("fun.trail") => "Explosions follow behind you (never within 15 m)",
         Entry::Action("fun.stare") => "The people around you turn and look at you",
@@ -1502,14 +1621,22 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Toggle("fun.nogravity") => "Up to 12 nearby cars drift away until you switch it off",
         Entry::Toggle("menu.move") => "Walk, look around and fly while this menu is open",
         Entry::Submenu("Missions") => "Records the game's scripts, to work out a mission skip",
-        Entry::Toggle("script.log") => "Writes down which scripts start and stop (off at every start)",
+        Entry::Toggle("script.log") => {
+            "Writes down which scripts start and stop (off at every start)"
+        }
         Entry::Action("script.mark.start") => "Press right after a mission begins",
         Entry::Action("script.mark.pass") => "Press right after a mission is passed",
         Entry::Action("script.mark.fail") => "Press right after a mission is failed",
         Entry::Submenu("Mayhem") => "Nuke, carpet bomb, lightning, meteors, chaos mode, quick keys",
-        Entry::Submenu("Player") => "God mode, fly, teleport, invisible, health, wanted level, fast run",
-        Entry::Submenu("Menu Settings") => "This panel: look, overlay, profiles, config, diagnostics",
-        Entry::Submenu("Chaos") => "Timed effects: 20-30 s of god mode, sprint, invisibility and more",
+        Entry::Submenu("Player") => {
+            "God mode, fly, teleport, invisible, health, wanted level, fast run"
+        }
+        Entry::Submenu("Menu Settings") => {
+            "This panel: look, overlay, profiles, config, diagnostics"
+        }
+        Entry::Submenu("Chaos") => {
+            "Timed effects: 20-30 s of god mode, sprint, invisibility and more"
+        }
         Entry::Choice("menu.rows") => "How many rows a page shows before it scrolls",
         Entry::Submenu("Settings") => "Theme, layout, text and colours of this panel",
         Entry::Submenu("Overlay") => "The FPS box, notifications and the panel's size",
@@ -1543,7 +1670,9 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Toggle("menu.particles") => "The drifting specks over the header band",
         Entry::Toggle("menu.hints") => "The one-line description under the list",
         Entry::Toggle("menu.footer") => "The version and frame-rate line under the list",
-        Entry::Choice("menu.theme") => "A whole palette: vix (the default, purple dusk), sunset, vice, mono or custom",
+        Entry::Choice("menu.theme") => {
+            "A whole palette: vix (the default, purple dusk), sunset, vice, mono or custom"
+        }
         Entry::Choice("menu.opacity") => "How solid the panel's backdrop is",
         Entry::Choice("menu.pos.x") => "Free keeps the dragged box; left, center or right snaps it",
         Entry::Choice("menu.pos.y") => "Free keeps the dragged box; top, middle or bottom snaps it",
@@ -1562,7 +1691,9 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Choice("menu.profile") => "Which profile file Save and Load use",
         Entry::Action("menu.profile.save") => "Writes every setting to the chosen slot",
         Entry::Action("menu.profile.load") => "Reads the chosen slot back into the panel",
-        Entry::Action("menu.profile.export") => "Copies the slot to profiles\\export.cfg and exports",
+        Entry::Action("menu.profile.export") => {
+            "Copies the slot to profiles\\export.cfg and exports"
+        }
         Entry::Action("menu.profile.import") => {
             "Loads profiles\\import.cfg or config\\imports\\profile.cfg"
         }
@@ -1597,38 +1728,63 @@ fn feature_hint(entry: &Entry) -> Option<&'static str> {
         Entry::Submenu("Self") => "God mode, no-clip, hover and hold",
         Entry::Submenu("Vehicles") => "Your vehicle, the cars around you, and spawning",
         Entry::Submenu("Spawners") => "Clone player, spawn nearby peds, cars and props",
+        Entry::Submenu("Infinity Gauntlet") => "The six stones and the Snap",
         Entry::Submenu("Wardrobe") => "Outfits, strip clothes, model changer & ped spawner",
         Entry::Submenu("Weather") => "Weather type, time of day and the held clock",
         Entry::Submenu("Money") => "Cash on the player ped, with a read-back",
         Entry::Submenu("Weapons") => "Loadouts, ammunition and infinite clip",
-        Entry::Submenu("World") => "Weather, time, traffic, and everything that hurts: kills, explosions, fire",
+        Entry::Submenu("World") => {
+            "Weather, time, traffic, and everything that hurts: kills, explosions, fire"
+        }
         Entry::Submenu("Emotes") => "Animations for the player",
         Entry::Choice("weapons.collection") => "Loadout the game hands over; left/right changes it",
-        Entry::Action("weapons.give.collection") => "Gives the selected loadout (replaces carried weapons)",
-        Entry::Action("weapons.give.set") => "Clears your guns, then gives only the ones you kept (with ammo)",
-        Entry::Action("weapons.try.next") => "Hands you the next gun the game knows and puts it in your hands",
+        Entry::Action("weapons.give.collection") => {
+            "Gives the selected loadout (replaces carried weapons)"
+        }
+        Entry::Action("weapons.give.set") => {
+            "Clears your guns, then gives only the ones you kept (with ammo)"
+        }
+        Entry::Action("weapons.try.next") => {
+            "Hands you the next gun the game knows and puts it in your hands"
+        }
         Entry::Action("weapons.keep.this") => "Adds the gun you are trying to your set",
         Entry::Action("weapons.clear.set") => "Forgets every gun in your set",
-        Entry::Action("weapons.give.full") => "A shotgun, every pistol, an assault rifle, an SMG and every explosive, full ammo. No melee",
+        Entry::Action("weapons.give.full") => {
+            "A shotgun, every pistol, an assault rifle, an SMG and every explosive, full ammo. No melee"
+        }
         Entry::Toggle("weapons.infinite.clip") => "Holds infinite ammunition in the current clip",
         Entry::Action("weapons.refill") => "Refills ammunition for the weapon in hand",
         Entry::Action("weapons.fillclip") => "Fills the best carried weapon's clip to its maximum",
         Entry::Action("weapons.removeammo") => "Removes all carried ammunition",
         Entry::Readout("wardrobe.outfit") => "Current outfit preset from the live outfit table",
         Entry::Readout("wardrobe.worn") => "Number of removable clothing items currently worn",
-        Entry::Toggle("wardrobe.strip") => "Strips worn clothing items & props; OFF restores outfit",
-        Entry::Action("wardrobe.outfit.next") => "Applies the next outfit preset for your current ped",
-        Entry::Action("wardrobe.outfit.prev") => "Applies the previous outfit preset for your current ped",
+        Entry::Toggle("wardrobe.strip") => {
+            "Strips worn clothing items & props; OFF restores outfit"
+        }
+        Entry::Action("wardrobe.outfit.next") => {
+            "Applies the next outfit preset for your current ped"
+        }
+        Entry::Action("wardrobe.outfit.prev") => {
+            "Applies the previous outfit preset for your current ped"
+        }
         Entry::Action("wardrobe.outfit.reset") => "Restores your ped's default outfit and clothing",
         Entry::Action("wardrobe.item.remove") => "Removes one worn clothing item at a time",
         Entry::Action("wardrobe.props.drop") => "Knocks off hats, glasses and headwear props",
         Entry::Action("wardrobe.clean") => "Clears blood, dirt and wetness from your ped",
         Entry::Action("wardrobe.scan") => "Scans the live outfit table and worn clothing slots",
-        Entry::Choice("wardrobe.character") => "Story character to become or spawn; left/right changes it",
-        Entry::Action("wardrobe.model.swap") => "Changes your player model to the selected character",
-        Entry::Action("wardrobe.model.nearest") => "Changes your player model to the nearest NPC ped",
+        Entry::Choice("wardrobe.character") => {
+            "Story character to become or spawn; left/right changes it"
+        }
+        Entry::Action("wardrobe.model.swap") => {
+            "Changes your player model to the selected character"
+        }
+        Entry::Action("wardrobe.model.nearest") => {
+            "Changes your player model to the nearest NPC ped"
+        }
         Entry::Action("wardrobe.model.restore") => "Restores your original player model",
-        Entry::Action("wardrobe.ped.spawn") => "Spawns the selected story character in front of you",
+        Entry::Action("wardrobe.ped.spawn") => {
+            "Spawns the selected story character in front of you"
+        }
         Entry::Choice("weather.type") => "Weather type to request; left/right changes it",
         Entry::Action("weather.set") => "Requests the selected weather and reads it back",
         Entry::Action("weather.random") => "Lets the game pick the next weather",
@@ -1654,12 +1810,20 @@ fn feature_hint(entry: &Entry) -> Option<&'static str> {
         Entry::Action("vehicle.spawn.copy") => "Spawns a copy of the nearest loaded vehicle",
         Entry::Readout("vehicle.nearest") => "The nearest vehicle, its class and distance",
         Entry::Readout("vehicle.picked") => "Selected model and whether it is ready",
-        Entry::Action("spawner.guard") => "A copy of you, armed with the Weapons page's loadout, that follows and fights for you",
-        Entry::Action("spawner.clone_player") => "Spawns a ped with your player's model in front of you",
+        Entry::Action("spawner.guard") => {
+            "A random named character, armed with a pistol, an assault rifle and a shotgun the moment they appear, that follows and fights for you"
+        }
+        Entry::Action("spawner.clone_player") => {
+            "Spawns a ped with your player's model in front of you"
+        }
         Entry::Action("spawner.copy_ped") => "Spawns a copy of the nearest NPC ped in front of you",
         Entry::Action("spawner.copy_vehicle") => "Spawns a fresh copy of the nearest vehicle",
-        Entry::Action("spawner.copy_object") => "Creates a prop of the nearest prop's model in front of you",
-        Entry::Choice("spawner.prop_choice") => "Which of the nearby prop models to create (1 = nearest)",
+        Entry::Action("spawner.copy_object") => {
+            "Creates a prop of the nearest prop's model in front of you"
+        }
+        Entry::Choice("spawner.prop_choice") => {
+            "Which of the nearby prop models to create (1 = nearest)"
+        }
         Entry::Action("spawner.spawn_prop") => "Creates the chosen prop model",
         Entry::Action("spawner.list_props") => "Shows the model keys of the nearby props",
         Entry::Action("spawner.delete_props") => "Removes the props this menu created",
@@ -1667,9 +1831,13 @@ fn feature_hint(entry: &Entry) -> Option<&'static str> {
         Entry::Action("vehicle.repair") => "Repairs and cleans the nearest vehicle",
         Entry::Action("vehicle.enter") => "Puts you in the nearest vehicle's driver seat",
         Entry::Action("vehicle.refresh") => "Looks again for the nearest vehicle right now",
-        Entry::Action("extras.explode.peds") => "An explosion on each person within Radius (up to 16; none within 6 m of you)",
+        Entry::Action("extras.explode.peds") => {
+            "An explosion on each person within Radius (up to 16; none within 6 m of you)"
+        }
         Entry::Toggle("player.hold") => "Pins you where you stand until switched off",
-        Entry::Toggle("player.fly") => "Fly with WASD, Space/Shift up and down; no collision (also F6)",
+        Entry::Toggle("player.fly") => {
+            "Fly with WASD, Space/Shift up and down; no collision (also F6)"
+        }
         Entry::Choice("player.noclip.speed") => "Metres per second while flying",
         Entry::Toggle("player.god") => "Keeps your health full (also F5)",
         Entry::Readout(name) if name.ends_with(".status") && !name.starts_with("menu.") => {
@@ -1699,21 +1867,57 @@ const COLORS: &[&str] = &[
 
 /// Every choice: its options and its default.
 const CHOICES: &[(&str, &[&str], &str)] = &[
-    ("render.scale", &["0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x"], "1x"),
-    ("overlay.corner", &["top left", "top right", "bottom left", "bottom right"], "top right"),
-    ("overlay.size", &["small", "normal", "large", "extra large"], "normal"),
-    ("overlay.toast.scale", &["small", "medium", "large"], "medium"),
-    ("overlay.toast.seconds", &["0.5", "1", "1.5", "2", "3"], "1.5"),
-    ("menu.theme", &["vix", "sunset", "vice", "mono", "custom"], "vix"),
+    (
+        "render.scale",
+        &["0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x"],
+        "1x",
+    ),
+    (
+        "overlay.corner",
+        &["top left", "top right", "bottom left", "bottom right"],
+        "top right",
+    ),
+    (
+        "overlay.size",
+        &["small", "normal", "large", "extra large"],
+        "normal",
+    ),
+    (
+        "overlay.toast.scale",
+        &["small", "medium", "large"],
+        "medium",
+    ),
+    (
+        "overlay.toast.seconds",
+        &["0.5", "1", "1.5", "2", "3"],
+        "1.5",
+    ),
+    (
+        "menu.theme",
+        &["vix", "sunset", "vice", "mono", "custom"],
+        "vix",
+    ),
     ("menu.opacity", &["solid", "glass", "clear"], "solid"),
     ("menu.pos.x", &["free", "left", "center", "right"], "free"),
     ("menu.pos.y", &["free", "top", "middle", "bottom"], "free"),
-    ("menu.header", &["small", "normal", "large", "tall"], "normal"),
+    (
+        "menu.header",
+        &["small", "normal", "large", "tall"],
+        "normal",
+    ),
     ("menu.spacing", &["compact", "normal", "airy"], "normal"),
     ("menu.border.width", &["thin", "normal", "thick"], "normal"),
     ("menu.border.speed", &["slow", "normal", "fast"], "normal"),
-    ("menu.particles.amount", &["low", "normal", "high"], "normal"),
-    ("menu.particles.speed", &["slow", "normal", "fast"], "normal"),
+    (
+        "menu.particles.amount",
+        &["low", "normal", "high"],
+        "normal",
+    ),
+    (
+        "menu.particles.speed",
+        &["slow", "normal", "fast"],
+        "normal",
+    ),
     ("menu.color.sel.a", COLORS, "orange"),
     ("menu.color.sel.b", COLORS, "gold"),
     ("menu.color.edge.a", COLORS, "pink"),
@@ -1730,13 +1934,33 @@ const CHOICES: &[(&str, &[&str], &str)] = &[
     ("menu.color.footer", COLORS, "gold"),
     (
         "menu.font",
-        &["bahnschrift", "segoe", "tahoma", "verdana", "georgia", "consolas", "trebuchet"],
+        &[
+            "bahnschrift",
+            "segoe",
+            "tahoma",
+            "verdana",
+            "georgia",
+            "consolas",
+            "trebuchet",
+        ],
         "bahnschrift",
     ),
-    ("menu.text", &["small", "normal", "large", "extra large"], "normal"),
-    ("menu.width", &["narrow", "normal", "wide", "extra wide"], "normal"),
+    (
+        "menu.text",
+        &["small", "normal", "large", "extra large"],
+        "normal",
+    ),
+    (
+        "menu.width",
+        &["narrow", "normal", "wide", "extra wide"],
+        "normal",
+    ),
     ("menu.rows", &["8", "10", "12", "16", "all"], "10"),
-    ("menu.profile", &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"], "1"),
+    (
+        "menu.profile",
+        &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],
+        "1",
+    ),
 ];
 
 /// The defaults "Reset" puts back (every choice but the profile slot).
@@ -1819,7 +2043,9 @@ pub fn install_default() {
     menu.add_page(
         Page::new("Theme")
             .with(Entry::Choice("menu.theme"))
-            .with(Entry::Note("set Theme to custom, then open Colors for every palette row")),
+            .with(Entry::Note(
+                "set Theme to custom, then open Colors for every palette row",
+            )),
     );
     menu.add_page(
         Page::new("Effects")
@@ -1830,7 +2056,9 @@ pub fn install_default() {
             .with(Entry::Toggle("menu.particles"))
             .with(Entry::Choice("menu.particles.amount"))
             .with(Entry::Choice("menu.particles.speed"))
-            .with(Entry::Note("the border and particles redraw the panel a few times a second")),
+            .with(Entry::Note(
+                "the border and particles redraw the panel a few times a second",
+            )),
     );
     menu.add_page(
         Page::new("Layout")
@@ -1843,7 +2071,9 @@ pub fn install_default() {
             .with(Entry::Choice("menu.pos.x"))
             .with(Entry::Choice("menu.pos.y"))
             .with(Entry::Action("box.reset"))
-            .with(Entry::Note("drag the panel with the mouse to place it freely")),
+            .with(Entry::Note(
+                "drag the panel with the mouse to place it freely",
+            )),
     );
     menu.add_page(
         Page::new("Size")
@@ -1906,7 +2136,9 @@ pub fn install_default() {
             .with(Entry::Choice("overlay.toast.scale"))
             .with(Entry::Choice("overlay.toast.seconds"))
             .with(Entry::Choice("render.scale"))
-            .with(Entry::Note("menu scale resizes this panel; the rest is the FPS box and notifications")),
+            .with(Entry::Note(
+                "menu scale resizes this panel; the rest is the FPS box and notifications",
+            )),
     );
     menu.add_page(
         Page::new("Config")
@@ -1917,7 +2149,9 @@ pub fn install_default() {
             .with(Entry::Action("menu.config.open"))
             .with(Entry::Action("menu.config.reset"))
             .with(Entry::Readout("menu.config.status"))
-            .with(Entry::Note("drop .cfg files in config or config\\imports, Refresh, then Left/Right and Import")),
+            .with(Entry::Note(
+                "drop .cfg files in config or config\\imports, Refresh, then Left/Right and Import",
+            )),
     );
     menu.add_page(
         Page::new("Profiles")
@@ -1948,7 +2182,9 @@ pub fn install_default() {
             .with(Entry::Toggle("player.fly"))
             .with(Entry::Choice("player.noclip.speed"))
             .with(Entry::Toggle("player.god"))
-            .with(Entry::Note("F5 god mode, F6 no-clip (WASD, Space/Shift), F12 to the waypoint, F4 brings a car")),
+            .with(Entry::Note(
+                "F5 god mode, F6 no-clip (WASD, Space/Shift), F12 to the waypoint, F4 brings a car",
+            )),
     );
     crate::vehicles::install(&mut menu);
     crate::wardrobe::install(&mut menu);
@@ -1977,7 +2213,9 @@ pub fn install_default() {
             .with(Entry::Toggle("extras.fastrun"))
             .with(Entry::Choice("extras.moverate"))
             .with(Entry::Readout("extras.status"))
-            .with(Entry::Note("keys: F5 god mode, F6 fly, F12 waypoint, F4 brings a car")),
+            .with(Entry::Note(
+                "keys: F5 god mode, F6 fly, F12 waypoint, F4 brings a car",
+            )),
     );
     promote(
         &mut menu,
@@ -2033,13 +2271,11 @@ pub fn install_default() {
             .with(Entry::Choice("extras.boom.type"))
             .with(Entry::Choice("extras.boom.power"))
             .with(Entry::Submenu("Chaos"))
-            .with(Entry::Readout("extras.status"))
+            .with(Entry::Readout("extras.status")),
     );
     menu.add_page(
         Page::new("People")
             .with(Entry::Choice("extras.radius"))
-            .with(Entry::Action("extras.dismember"))
-            .with(Entry::Choice("extras.dismember.how"))
             .with(Entry::Toggle("grenade.learn"))
             .with(Entry::Readout("grenade.status"))
             .with(Entry::Action("fun.riot"))
@@ -2057,15 +2293,12 @@ pub fn install_default() {
             .with(Entry::Action("fun.fire"))
             .with(Entry::Action("extras.peds.kill"))
             .with(Entry::Action("extras.explode.peds"))
-            .with(Entry::Action("extras.pop.heads"))
-            .with(Entry::Action("extras.pop.cycle"))
-            .with(Entry::Readout("extras.pop.weapon"))
             .with(Entry::Action("fun.ghost"))
             .with(Entry::Action("fun.solid"))
             .with(Entry::Action("extras.peds.hide"))
             .with(Entry::Action("extras.peds.show"))
             .with(Entry::Action("fun.calm"))
-            .with(Entry::Readout("extras.status"))
+            .with(Entry::Readout("extras.status")),
     );
     menu.add_page(
         Page::new("Car Tricks")
@@ -2078,7 +2311,6 @@ pub fn install_default() {
             .with(Entry::Toggle("fun.bounce"))
             .with(Entry::Toggle("fun.quake"))
             .with(Entry::Choice("extras.radius"))
-            .with(Entry::Action("fun.shockwave"))
             .with(Entry::Action("extras.cars.launch"))
             .with(Entry::Action("extras.cars.rain"))
             .with(Entry::Action("extras.cars.explode"))
@@ -2089,7 +2321,7 @@ pub fn install_default() {
             .with(Entry::Action("fun.cars.doors"))
             .with(Entry::Action("fun.cars.doorsoff"))
             .with(Entry::Action("fun.cars.engines"))
-            .with(Entry::Readout("extras.status"))
+            .with(Entry::Readout("extras.status")),
     );
     // World keeps weather, time and game speed; clear area and sweep are off (they crashed).
     for page in menu.pages.iter_mut() {
@@ -2111,7 +2343,8 @@ pub fn install_default() {
             });
         }
         if page.name == "Chaos" {
-            page.entries.retain(|e| *e != Entry::Action("extras.chaos.sweep"));
+            page.entries
+                .retain(|e| *e != Entry::Action("extras.chaos.sweep"));
         }
     }
     crate::fun::install(&mut menu);
@@ -2120,24 +2353,36 @@ pub fn install_default() {
     promote(&mut menu, "World", &[Entry::Submenu("Weather")]);
     // Two more on the Vehicles page, after Repair.
     if let Some(page) = menu.pages.iter_mut().find(|p| p.name == "Vehicles") {
-        let at = page.entries.iter().position(|e| *e == Entry::Action("vehicle.repair")).map_or(page.entries.len(), |i| i + 1);
+        let at = page
+            .entries
+            .iter()
+            .position(|e| *e == Entry::Action("vehicle.repair"))
+            .map_or(page.entries.len(), |i| i + 1);
         page.entries.insert(at, Entry::Action("extras.car.hop"));
         page.entries.insert(0, Entry::Toggle("extras.nitro"));
-        page.entries.insert(at, Entry::Action("extras.cars.repairall"));
+        page.entries
+            .insert(at, Entry::Action("extras.cars.repairall"));
     }
     // Save any person or animal near you (an alligator in the swamp), spawn it anywhere.
     if let Some(page) = menu.pages.iter_mut().find(|p| p.name == "Spawners") {
         page.entries.insert(0, Entry::Readout("extras.model.saved"));
-        let at = page.entries.iter().position(|e| *e == Entry::Action("spawner.guard")).map_or(0, |i| i + 1);
+        let at = page
+            .entries
+            .iter()
+            .position(|e| *e == Entry::Action("spawner.guard"))
+            .map_or(0, |i| i + 1);
         page.entries.insert(at, Entry::Action("spawner.squad"));
         page.entries.insert(0, Entry::Action("extras.model.spawn"));
         page.entries.insert(0, Entry::Action("extras.model.save"));
-    }    menu.set_options(
-        "player.noclip.speed",
-        &["2", "5", "10", "20", "35", "50"],
-    );
+    }
+    menu.set_options("player.noclip.speed", &["2", "5", "10", "20", "35", "50"]);
     menu.set_choice("player.noclip.speed", "10");
-    for name in ["player.hold", "player.fly", "player.god", "vehicle.spawn.enter"] {
+    for name in [
+        "player.hold",
+        "player.fly",
+        "player.god",
+        "vehicle.spawn.enter",
+    ] {
         menu.set_toggle(name, false);
     }
     for (name, options, default) in CHOICES {
@@ -2220,7 +2465,11 @@ fn promote(menu: &mut Menu, name: &str, first: &[Entry]) {
     let Some(page) = menu.pages.iter_mut().find(|p| p.name == name) else {
         return;
     };
-    let mut top: Vec<Entry> = first.iter().filter(|e| page.entries.contains(e)).copied().collect();
+    let mut top: Vec<Entry> = first
+        .iter()
+        .filter(|e| page.entries.contains(e))
+        .copied()
+        .collect();
     let rest = page.entries.iter().filter(|e| !first.contains(e)).copied();
     top.extend(rest);
     page.entries = top;
@@ -2230,7 +2479,11 @@ fn features_line(features: &[&'static dyn crate::Feature]) -> String {
     if features.is_empty() {
         "none".to_owned()
     } else {
-        features.iter().map(|f| f.name()).collect::<Vec<_>>().join(", ")
+        features
+            .iter()
+            .map(|f| f.name())
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 
@@ -2241,7 +2494,10 @@ fn install_feature(menu: &mut Menu, feature: &'static dyn crate::Feature) {
     }
     feature.install(menu);
     if !menu.pages.iter().any(|p| p.name == name) {
-        tracing::warn!(feature = name, "mod menu feature added no page of its own name");
+        tracing::warn!(
+            feature = name,
+            "mod menu feature added no page of its own name"
+        );
         return;
     }
     menu.add_root(Entry::Submenu(name));
@@ -2279,7 +2535,12 @@ pub fn autosave() {
 pub fn uptime() -> String {
     static START: OnceLock<Instant> = OnceLock::new();
     let seconds = START.get_or_init(Instant::now).elapsed().as_secs();
-    format!("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60)
+    format!(
+        "{}:{:02}:{:02}",
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60
+    )
 }
 
 /// The panel, line by line, with the game features' own status under it.
@@ -2581,7 +2842,10 @@ mod tests {
         assert_eq!(CHOICES.len(), DEFAULT_CHOICES.len() + 1);
         assert_eq!(CHOICES[CHOICES.len() - 1].0, "menu.profile");
         for (name, options, default) in CHOICES {
-            assert!(options.contains(default), "{name}: default {default} is an option");
+            assert!(
+                options.contains(default),
+                "{name}: default {default} is an option"
+            );
         }
     }
 
@@ -2609,7 +2873,11 @@ mod tests {
         m.cursor = 15;
         let lines = m.lines();
         let shown: Vec<usize> = lines.iter().filter_map(|l| l.entry).collect();
-        assert_eq!(shown, (10..20).collect::<Vec<_>>(), "a line knows its entry");
+        assert_eq!(
+            shown,
+            (10..20).collect::<Vec<_>>(),
+            "a line knows its entry"
+        );
         assert!(lines.iter().any(|l| l.text == "^ 10 more"));
         assert!(lines.iter().any(|l| l.text == "v 10 more"));
     }
@@ -2623,11 +2891,18 @@ mod tests {
                 .with(Entry::Action("b"))
                 .with(Entry::Action("c")),
         );
-        promote(&mut m, "P", &[Entry::Action("c"), Entry::Action("missing"), Entry::Action("a")]);
+        promote(
+            &mut m,
+            "P",
+            &[
+                Entry::Action("c"),
+                Entry::Action("missing"),
+                Entry::Action("a"),
+            ],
+        );
         assert_eq!(
             m.pages[0].entries,
             vec![Entry::Action("c"), Entry::Action("a"), Entry::Action("b")]
         );
     }
 }
-

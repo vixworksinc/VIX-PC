@@ -64,12 +64,7 @@ pub fn is_bound(name: &str) -> bool {
 
 /// Calls a bound native by name. `None` means the entry was refused, so the
 /// caller can report that instead of quietly doing nothing.
-pub fn call(
-    _image: usize,
-    name: &str,
-    args: &mut [u64],
-    ret_count: u32,
-) -> Option<[u64; 4]> {
+pub fn call(_image: usize, name: &str, args: &mut [u64], ret_count: u32) -> Option<[u64; 4]> {
     let address = *BOUND.get()?.get(name)?;
     // SAFETY: the address fingerprinted as the handler for this native, and the
     // buffers live for the whole call.
@@ -96,14 +91,18 @@ thread_local! {
 
 /// Turns an access violation inside a guarded call on this thread into a return to the
 /// point captured before it; every other exception goes on to the other handlers.
-unsafe extern "system" fn guard_handler(info: *mut windows_sys::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS) -> i32 {
+unsafe extern "system" fn guard_handler(
+    info: *mut windows_sys::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS,
+) -> i32 {
     const ACCESS_VIOLATION: i32 = 0xC000_0005_u32 as i32;
     // SAFETY: the system hands a valid record and context.
     unsafe {
         if (*(*info).ExceptionRecord).ExceptionCode != ACCESS_VIOLATION {
             return 0;
         }
-        let resume = RESUME.try_with(|r| r.replace(std::ptr::null_mut())).unwrap_or(std::ptr::null_mut());
+        let resume = RESUME
+            .try_with(|r| r.replace(std::ptr::null_mut()))
+            .unwrap_or(std::ptr::null_mut());
         if resume.is_null() {
             return 0;
         }
@@ -117,8 +116,15 @@ unsafe extern "system" fn guard_handler(info: *mut windows_sys::Win32::System::D
 /// take the game down: the call returns `Err` instead. For asking the game questions it
 /// may not expect, such as what kind of weapon an item is.
 #[inline(never)]
-pub fn call_guarded(image: usize, name: &str, args: &mut [u64], ret_count: u32) -> Result<Option<[u64; 4]>, ()> {
-    use windows_sys::Win32::System::Diagnostics::Debug::{AddVectoredExceptionHandler, CONTEXT, RtlCaptureContext};
+pub fn call_guarded(
+    image: usize,
+    name: &str,
+    args: &mut [u64],
+    ret_count: u32,
+) -> Result<Option<[u64; 4]>, ()> {
+    use windows_sys::Win32::System::Diagnostics::Debug::{
+        AddVectoredExceptionHandler, CONTEXT, RtlCaptureContext,
+    };
     static INSTALLED: OnceLock<()> = OnceLock::new();
     INSTALLED.get_or_init(|| {
         // SAFETY: registers a handler that only acts while a guarded call is running.
@@ -156,7 +162,11 @@ fn handler_id(fn_ptr: usize) -> Option<u64> {
         crate::player::read_raw(fn_ptr.checked_add(i)?, &mut b).then_some(b[0])
     };
     for i in 0..24usize {
-        if !(byte(i)? == 0x83 && byte(i + 1)? == 0x79 && byte(i + 2)? == 0x10 && byte(i + 3)? == 0x00) {
+        if !(byte(i)? == 0x83
+            && byte(i + 1)? == 0x79
+            && byte(i + 2)? == 0x10
+            && byte(i + 3)? == 0x00)
+        {
             continue;
         }
         for j in (i + 4)..(i + 12) {
@@ -225,7 +235,10 @@ const BY_ID: &[(&str, u64)] = &[
     ("GET_ENTITY_BONE_INDEX_BY_NAME", 0x3893_EDB1_4535_7016),
     ("GET_PED_LAST_DAMAGE_BONE", 0x4261_5B63_28A6_9F09),
     // Bullet power: how much the player's weapons hurt a person.
-    ("SET_PED_TO_PLAYER_WEAPON_DAMAGE_MODIFIER", 0xEE48_4EF5_2885_1B79),
+    (
+        "SET_PED_TO_PLAYER_WEAPON_DAMAGE_MODIFIER",
+        0xEE48_4EF5_2885_1B79,
+    ),
     // Dismember: head hits counted harder, the body's fragments allowed to break, broken.
     ("_SET_PED_HEADSHOT_DAMAGE_MULTIPLIER", 0xDC47_45A9_D456_E737),
     ("SET_DISABLE_FRAG_DAMAGE", 0xDE3E_9304_FE45_C512),
@@ -242,11 +255,26 @@ const BY_ID: &[(&str, u64)] = &[
     ("START_ENTITY_FIRE", 0x5BB2_97DD_3B23_8BE7),
     ("_SET_PED_DRUNKNESS", 0xA4FB_052C_BF93_30AA),
     ("_FORCE_LIGHTNING_FLASH_AT_COORDS", 0x2E86_A683_986B_CAC8),
-    ("SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME", 0x03D8_4ECC_9F9C_8B14),
-    ("SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME", 0x1F6E_15F3_E06E_2BBB),
-    ("SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME", 0xC729_E2B5_0120_5689),
-    ("_SET_AMBIENT_PED_DENSITY_MULTIPLIER_THIS_FRAME", 0x1DF5_91DA_54F2_AAC0),
-    ("SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME", 0x5E3F_C767_85AA_9EBC),
+    (
+        "SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME",
+        0x03D8_4ECC_9F9C_8B14,
+    ),
+    (
+        "SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME",
+        0x1F6E_15F3_E06E_2BBB,
+    ),
+    (
+        "SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME",
+        0xC729_E2B5_0120_5689,
+    ),
+    (
+        "_SET_AMBIENT_PED_DENSITY_MULTIPLIER_THIS_FRAME",
+        0x1DF5_91DA_54F2_AAC0,
+    ),
+    (
+        "SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME",
+        0x5E3F_C767_85AA_9EBC,
+    ),
     // Crowd Control and Car Tricks.
     ("TASK_TURN_PED_TO_FACE_ENTITY", 0xEEAC_AC53_A52D_C2BF),
     ("TASK_GO_TO_ENTITY", 0x14F2_E77D_95F8_EDBA),
@@ -260,7 +288,10 @@ const BY_ID: &[(&str, u64)] = &[
     ("SET_VEHICLE_ENGINE_ON", 0x3465_D187_49B3_05EB),
     // Script log: the game's own list of its running scripts (read only).
     ("SCRIPT_THREAD_ITERATOR_RESET", 0x2327_97B2_C6C7_D147),
-    ("SCRIPT_THREAD_ITERATOR_GET_NEXT_THREAD_ID", 0x817C_8283_C31C_04E9),
+    (
+        "SCRIPT_THREAD_ITERATOR_GET_NEXT_THREAD_ID",
+        0x817C_8283_C31C_04E9,
+    ),
     ("_GET_HASH_OF_THREAD", 0xCA4D_7C2F_8DB3_4762),
     // Give weapons: which kind each weapon is, so only guns and explosives are handed over.
     ("IS_WEAPON_VALID", 0xA30C_CB4C_6C83_8EE9),
@@ -279,12 +310,41 @@ const BY_ID: &[(&str, u64)] = &[
     // Bodyguards: who is fighting the player, and no running away.
     ("IS_PED_IN_COMBAT", 0x9959_D871_B7A6_0E03),
     ("SET_PED_FLEE_ATTRIBUTES", 0x8371_2836_8F5D_2EEC),
-    ("SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", 0x9268_240B_6075_56B2),
+    (
+        "SET_BLOCKING_OF_NON_TEMPORARY_EVENTS",
+        0x9268_240B_6075_56B2,
+    ),
     ("SET_PED_COMBAT_MOVEMENT", 0x6504_2FA8_B263_5EFF),
     // Physics gun: where the grab point is on the body, and a pull at that point.
-    ("GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS", 0xD365_1963_B683_94E5),
-    ("GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", 0x4F1E_D7B7_E766_0CD7),
+    (
+        "GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS",
+        0xD365_1963_B683_94E5,
+    ),
+    (
+        "GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS",
+        0x4F1E_D7B7_E766_0CD7,
+    ),
     ("APPLY_FORCE_TO_ENTITY", 0xCCC0_F63B_0EA1_70A2),
+    // Head pop: where the head is, whether the player fired, and a dead body brought back
+    // so its head takes hits again.
+    ("GET_WORLD_POSITION_OF_ENTITY_BONE", 0xCB97_E35A_7D30_5AF1),
+    ("IS_PED_SHOOTING", 0x32F8_0E5E_CB9E_97D7),
+    ("REVIVE_INJURED_PED", 0x7732_6631_7275_327C),
+    ("RESURRECT_PED", 0x7463_9FCA_8E43_717C),
+    ("SET_ENTITY_MAX_HEALTH", 0x7A68_274A_E991_8309),
+    ("SET_ENTITY_HEALTH", 0x7420_54EA_53D8_9812),
+    // Hulk slam: whether the player is off the ground.
+    ("IS_ENTITY_IN_AIR", 0xB68D_FF49_7791_C813),
+    // Skydive: the free-fall pose.
+    ("TASK_SKY_DIVE", 0x1AC9_4F5F_9FE8_C930),
+    // The world (the game's own list): sea, wind direction, far lights, bullet hits, clock.
+    ("WATER_OVERRIDE_SET_STRENGTH", 0x4D39_395F_74FB_E457),
+    ("SET_CALMED_WAVE_HEIGHT_SCALER", 0x7231_1B09_CC69_CACF),
+    ("SET_WIND_DIRECTION", 0xA0A8_2DD5_D52B_BF6E),
+    ("_DISABLE_FAR_ARTIFICIAL_LIGHTS", 0x953D_8116_32D7_B1D0),
+    ("SET_PARTICLE_FX_BULLET_IMPACT_SCALE", 0xF073_8B2F_5AC3_7282),
+    ("GET_MILLISECONDS_PER_GAME_MINUTE", 0x9AFE_13AD_1B34_72ED),
+    ("_SET_MILLISECONDS_PER_GAME_MINUTE", 0xB725_3097_FB11_24C7),
     // Physics gun on living people: free to go limp by the game's own falling.
     ("CLEAR_RAGDOLL_BLOCKING_FLAGS", 0x302F_F5B4_2792_EFE0),
     // More fun (found in the game's own list, 2026-12-06).
@@ -295,7 +355,10 @@ const BY_ID: &[(&str, u64)] = &[
     ("SET_VEHICLE_CHEAT_POWER_INCREASE", 0xAD41_E5E7_3182_066B),
     ("SET_WHEELIE_ENABLED", 0x8FB5_0530_6D7A_104C),
     ("SET_VEHICLE_TYRE_BURST", 0x7EBE_F0D1_E7E8_8C8D),
-    ("SET_ALLOW_VEHICLE_EXPLODES_ON_CONTACT", 0x1282_1C60_72CD_CF5F),
+    (
+        "SET_ALLOW_VEHICLE_EXPLODES_ON_CONTACT",
+        0x1282_1C60_72CD_CF5F,
+    ),
     // Teleport to the mission objective: the blips on the map.
     ("DOES_BLIP_EXIST", 0xBF7F_4C4E_327D_05E8),
     ("GET_BLIP_COORDS", 0x6842_59FC_DFE3_CE68),
@@ -309,15 +372,23 @@ fn code_ranges(image: usize) -> Vec<(usize, usize)> {
         crate::player::read_raw(at, &mut b).then(|| u32::from_le_bytes(b))
     };
     let mut out = Vec::new();
-    let Some(lfanew) = u32_at(image + 0x3C) else { return out };
+    let Some(lfanew) = u32_at(image + 0x3C) else {
+        return out;
+    };
     let nt = image + lfanew as usize;
-    let Some(counts) = u32_at(nt + 4) else { return out };
+    let Some(counts) = u32_at(nt + 4) else {
+        return out;
+    };
     let sections = (counts >> 16) as usize;
-    let Some(opt) = u32_at(nt + 0x14) else { return out };
+    let Some(opt) = u32_at(nt + 0x14) else {
+        return out;
+    };
     let first = nt + 0x18 + (opt & 0xFFFF) as usize;
     for s in 0..sections.min(96) {
         let at = first + s * 40;
-        let (Some(vsize), Some(va), Some(flags)) = (u32_at(at + 8), u32_at(at + 12), u32_at(at + 36)) else {
+        let (Some(vsize), Some(va), Some(flags)) =
+            (u32_at(at + 8), u32_at(at + 12), u32_at(at + 36))
+        else {
             continue;
         };
         if flags & 0x2000_0000 != 0 && vsize > 0 {
@@ -338,7 +409,14 @@ fn prologue_jumps_to(buf: &[u8], h: usize, cold: usize) -> bool {
             let target = match buf[j] {
                 0x78 => j as i64 + 2 + i64::from(buf[j + 1] as i8),
                 0x0F if buf[j + 1] == 0x88 => {
-                    j as i64 + 6 + i64::from(i32::from_le_bytes([buf[j + 2], buf[j + 3], buf[j + 4], buf[j + 5]]))
+                    j as i64
+                        + 6
+                        + i64::from(i32::from_le_bytes([
+                            buf[j + 2],
+                            buf[j + 3],
+                            buf[j + 4],
+                            buf[j + 5],
+                        ]))
                 }
                 _ => continue,
             };
@@ -376,7 +454,10 @@ fn find_by_id(image: usize, ranges: &[(usize, usize)], id: u64) -> Option<usize>
                 }
             }
             for k in 2..len.saturating_sub(8) {
-                if buf[k..k + 8] != needle || !(buf[k - 2] == 0x48 || buf[k - 2] == 0x49) || !(0xB8..=0xBF).contains(&buf[k - 1]) {
+                if buf[k..k + 8] != needle
+                    || !(buf[k - 2] == 0x48 || buf[k - 2] == 0x49)
+                    || !(0xB8..=0xBF).contains(&buf[k - 1])
+                {
                     continue;
                 }
                 hits += 1;
@@ -408,7 +489,10 @@ fn find_by_id(image: usize, ranges: &[(usize, usize)], id: u64) -> Option<usize>
         }
     }
     if found.len() != 1 {
-        crate::scan::log(&format!("natives: id {id:016X}: {hits} id match(es) in code, {} function(s) found", found.len()));
+        crate::scan::log(&format!(
+            "natives: id {id:016X}: {hits} id match(es) in code, {} function(s) found",
+            found.len()
+        ));
     }
     (found.len() == 1).then(|| found[0])
 }
@@ -423,19 +507,31 @@ fn bind_by_id(image: usize, map: &mut HashMap<&'static str, usize>) {
     for (name, id) in BY_ID {
         match find_by_id(image, &ranges, *id) {
             Some(addr) if name.ends_with("#selftest") => {
-                let table = NATIVES.iter().find(|n| n.0 == "ADD_EXPLOSION").map(|n| image + n.1);
+                let table = NATIVES
+                    .iter()
+                    .find(|n| n.0 == "ADD_EXPLOSION")
+                    .map(|n| image + n.1);
                 crate::scan::log(&format!(
                     "natives: by-id self-test ADD_EXPLOSION found at rva 0x{:X}, table rva 0x{:X}: {}",
                     addr - image,
                     table.map_or(0, |t| t - image),
-                    if Some(addr) == table { "MATCH" } else { "MISMATCH" }
+                    if Some(addr) == table {
+                        "MATCH"
+                    } else {
+                        "MISMATCH"
+                    }
                 ));
             }
             Some(addr) => {
                 map.insert(*name, addr);
-                crate::scan::log(&format!("natives: {name} (id {id:016X}) bound by id at rva 0x{:X}", addr - image));
+                crate::scan::log(&format!(
+                    "natives: {name} (id {id:016X}) bound by id at rva 0x{:X}",
+                    addr - image
+                ));
             }
-            None => crate::scan::log(&format!("natives: {name} (id {id:016X}) not found by id; not bound")),
+            None => crate::scan::log(&format!(
+                "natives: {name} (id {id:016X}) not found by id; not bound"
+            )),
         }
     }
     crate::scan::log(&format!(

@@ -35,13 +35,13 @@
 //! `0x65F1CC0`. The player list names a player record, not a pool entry, so the
 //! pool's class cannot be settled from it â€” the records are read from data.
 
+use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
-use std::sync::Mutex;
 use std::time::Duration;
 
 use windows_sys::Win32::System::Memory::{
-    MEMORY_BASIC_INFORMATION, MEM_COMMIT, MEM_IMAGE, MEM_PRIVATE, PAGE_EXECUTE_READ,
+    MEM_COMMIT, MEM_IMAGE, MEM_PRIVATE, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE_READ,
     PAGE_EXECUTE_READWRITE, PAGE_GUARD, PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY,
     VirtualQuery,
 };
@@ -91,11 +91,7 @@ static NOCLIP: AtomicBool = AtomicBool::new(false);
 /// transform matrix the setter hook receives. The copy at `+0x70` proved stale
 /// for the player (warping to it pulled him to one fixed spot), so this is the
 /// only source used for a warp.
-static LAST_POS: [AtomicU32; 3] = [
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-];
+static LAST_POS: [AtomicU32; 3] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
 static LAST_POS_VALID: AtomicBool = AtomicBool::new(false);
 /// Counts every transform the engine writes.
 static SETTER_CALLS: AtomicU32 = AtomicU32::new(0);
@@ -187,10 +183,7 @@ fn money_scan(image: usize) {
             moved.sort_by_key(|(size, _, _, _)| *size);
             say(format!("money: {} value(s) changed", moved.len()));
             for (_, at, old, new) in moved.iter().take(40) {
-                say(format!(
-                    "money: 0x{at:x} {old} -> {new} ({:+})",
-                    new - old
-                ));
+                say(format!("money: 0x{at:x} {old} -> {new} ({:+})", new - old));
             }
             // One more press starts a fresh pair.
         }
@@ -292,7 +285,10 @@ fn find_pair(buf: &[u8], cash: i32, bank: i32) -> Option<(usize, usize)> {
 /// private memory and in the image. The live wallet should be the instance
 /// something actually points at.
 fn money_backpointer_scan() {
-    let hits = MONEY_HITS.lock().map(|hits| hits.clone()).unwrap_or_default();
+    let hits = MONEY_HITS
+        .lock()
+        .map(|hits| hits.clone())
+        .unwrap_or_default();
     if hits.is_empty() {
         say("money: backpointer scan has no candidates".to_owned());
         return;
@@ -337,7 +333,11 @@ fn money_backpointer_scan() {
         let base = info.BaseAddress as usize;
         let size = info.RegionSize;
         let readable = (info.Protect
-            & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE))
+            & (PAGE_READONLY
+                | PAGE_READWRITE
+                | PAGE_WRITECOPY
+                | PAGE_EXECUTE_READ
+                | PAGE_EXECUTE_READWRITE))
             != 0
             && (info.Protect & PAGE_GUARD) == 0;
         if info.State == MEM_COMMIT && size > 0 && readable {
@@ -446,7 +446,8 @@ fn money_hash_scan() {
                     scanned += len;
                     let mut k = 0;
                     while k + 4 <= len {
-                        let value = u32::from_le_bytes([buf[k], buf[k + 1], buf[k + 2], buf[k + 3]]);
+                        let value =
+                            u32::from_le_bytes([buf[k], buf[k + 1], buf[k + 2], buf[k + 3]]);
                         for (index, (hash, name)) in wanted.iter().enumerate() {
                             if counts[index] < 12 && value == *hash {
                                 counts[index] += 1;
@@ -456,16 +457,19 @@ fn money_hash_scan() {
                                     around
                                         .chunks_exact(4)
                                         .map(|word| {
-                                            format!("{:08x}", u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
+                                            format!(
+                                                "{:08x}",
+                                                u32::from_le_bytes([
+                                                    word[0], word[1], word[2], word[3]
+                                                ])
+                                            )
                                         })
                                         .collect::<Vec<_>>()
                                         .join(" ")
                                 } else {
                                     "unreadable".to_owned()
                                 };
-                                say(format!(
-                                    "money: hash {name} at 0x{hit_at:x} around: {dump}"
-                                ));
+                                say(format!("money: hash {name} at 0x{hit_at:x} around: {dump}"));
                             }
                         }
                         k += 4;
@@ -556,7 +560,9 @@ fn heap_pair_scan() {
         say("money: put \"cash bank\" in %LOCALAPPDATA%\\VIctory\\vice-tay-mods\\mod-menu\\money.txt".to_owned());
         return;
     }
-    say(format!("money: heap scan for {cash} next to {bank} in private writable memory"));
+    say(format!(
+        "money: heap scan for {cash} next to {bank} in private writable memory"
+    ));
     let mut address = 0usize;
     let mut scanned = 0usize;
     let mut hits = 0usize;
@@ -667,7 +673,10 @@ fn money_set(cash_to: i32, bank_to: i32) {
     if wallet.is_none() {
         say("money: the fast window found nothing; falling back to the heap".to_owned());
         heap_pair_scan();
-        let hits = MONEY_HITS.lock().map(|hits| hits.clone()).unwrap_or_default();
+        let hits = MONEY_HITS
+            .lock()
+            .map(|hits| hits.clone())
+            .unwrap_or_default();
         let mut verified: Vec<(usize, usize, usize)> = hits
             .into_iter()
             .filter(|(cash_at, bank_at)| {
@@ -676,7 +685,9 @@ fn money_set(cash_to: i32, bank_to: i32) {
             .map(|(cash_at, bank_at)| (cash_at.abs_diff(bank_at), cash_at, bank_at))
             .collect();
         verified.sort_by_key(|(distance, _, _)| *distance);
-        wallet = verified.first().map(|(_, cash_at, bank_at)| (*cash_at, *bank_at));
+        wallet = verified
+            .first()
+            .map(|(_, cash_at, bank_at)| (*cash_at, *bank_at));
     }
     let Some((cash_at, bank_at)) = wallet else {
         say("money: set: the wallet could not be found".to_owned());
@@ -719,11 +730,10 @@ const ACC_HASH: u32 = 0x6CF2_C46E;
 /// presented-frame path. Everything in this function therefore runs on a title
 /// thread, not on the hotkey thread and not on a reconstructed remote thread.
 fn money_title_tick() {
-    let pair = MONEY_QUEUE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .take();
-    let Some((cash_to, bank_to)) = pair else { return };
+    let pair = MONEY_QUEUE.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let Some((cash_to, bank_to)) = pair else {
+        return;
+    };
     // SAFETY: the caller is the title's present thread; this only reads the id.
     let tid = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
     say(format!(
@@ -760,7 +770,9 @@ fn money_title_tick() {
 fn money_stat_write(tid: u32, label: &str, hash: u32, value: i32) {
     let image = crate::scan::image_base();
     if image == 0 {
-        say(format!("money: title thread {tid}: {label}: the image base is 0"));
+        say(format!(
+            "money: title thread {tid}: {label}: the image base is 0"
+        ));
         return;
     }
     // SAFETY: `0x14D9D20` is the title's own hash lookup; it only reads the
@@ -768,11 +780,7 @@ fn money_stat_write(tid: u32, label: &str, hash: u32, value: i32) {
     let lookup: unsafe extern "system" fn(u32) -> usize =
         unsafe { std::mem::transmute(image + SAVE_FIELD_LOOKUP_RVA) };
     let entry = unsafe { lookup(hash) };
-    let entry_value = if entry != 0 {
-        u32_at(entry + 4)
-    } else {
-        None
-    };
+    let entry_value = if entry != 0 { u32_at(entry + 4) } else { None };
     say(format!(
         "money: title thread {tid}: {label} 0x14D9D20(0x{hash:08X}) -> entry 0x{entry:x}, entry+4 {entry_value:?}"
     ));
@@ -798,11 +806,7 @@ fn money_stat_write(tid: u32, label: &str, hash: u32, value: i32) {
         args[..8].copy_from_slice(&(&id as *const StatId as usize as u64).to_le_bytes());
         args[8..12].copy_from_slice(&value.to_le_bytes());
         let ret = invoke(image, STAT_SET_INT_RVA, &mut args, 2);
-        let after = if entry != 0 {
-            u32_at(entry + 4)
-        } else {
-            None
-        };
+        let after = if entry != 0 { u32_at(entry + 4) } else { None };
         say(format!(
             "money: title thread {tid}: {label} STAT_SET_INT 0x044640B0(StatId hash=0x{hash:08X}, kind=0x{kind:08X}, member={member}, value={value}) -> {}, entry+4 {entry_value:?} -> {after:?}",
             ret[0]
@@ -837,7 +841,11 @@ fn ped_money_test(image: usize) {
     let after = invoke_slots(image, GET_PED_MONEY_RVA, &mut args, 1)[0];
     say(format!(
         "money: ped cash {before} -> set {target} -> reads {after} ({})",
-        if after == target { "applied" } else { "not applied" }
+        if after == target {
+            "applied"
+        } else {
+            "not applied"
+        }
     ));
 }
 
@@ -854,7 +862,10 @@ fn money_take_apply() -> Option<(i32, i32)> {
     match pair {
         (Some(cash), Some(bank)) => Some((cash, bank)),
         _ => {
-            say(format!("money: apply: could not read {:?} as cash bank", text));
+            say(format!(
+                "money: apply: could not read {:?} as cash bank",
+                text
+            ));
             None
         }
     }
@@ -959,7 +970,12 @@ fn dump(tag: &str, at: usize, len: usize) {
         let chunk = &bytes[line * 16..line * 16 + 16];
         let ints: Vec<String> = chunk
             .chunks_exact(4)
-            .map(|c| format!("{:#010x}", u32::from_le_bytes(c.try_into().unwrap_or([0; 4]))))
+            .map(|c| {
+                format!(
+                    "{:#010x}",
+                    u32::from_le_bytes(c.try_into().unwrap_or([0; 4]))
+                )
+            })
             .collect();
         let floats: Vec<String> = chunk
             .chunks_exact(4)
@@ -1008,7 +1024,7 @@ fn descriptor(image: usize) -> Option<(usize, u32, u32, usize, u32)> {
 }
 
 fn protection(at: usize) -> Option<u32> {
-    use windows_sys::Win32::System::Memory::{VirtualQuery, MEMORY_BASIC_INFORMATION};
+    use windows_sys::Win32::System::Memory::{MEMORY_BASIC_INFORMATION, VirtualQuery};
     let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
     let wrote = unsafe {
         VirtualQuery(
@@ -1048,8 +1064,8 @@ fn bone_check(image: usize, entries: &[usize]) {
         };
         let code = protection(function);
         let virtual_code = protection(virtual_fn);
-        let runnable = code.map(executable).unwrap_or(false)
-            && virtual_code.map(executable).unwrap_or(false);
+        let runnable =
+            code.map(executable).unwrap_or(false) && virtual_code.map(executable).unwrap_or(false);
         say(format!(
             "pedpool: entry {entry:#x} vtable {table:#x} (+0xa8 -> {virtual_fn:#x}), \
              protection {:?}/{:?}",
@@ -1134,7 +1150,11 @@ fn identify(image: usize, player: usize, entries: &[(usize, usize)]) {
                 continue;
             }
             if let Some((index, _)) = handles.iter().find(|(_, handle)| *handle == value) {
-                let at = entries.iter().find(|(i, _)| i == index).map(|(_, a)| *a).unwrap_or(0);
+                let at = entries
+                    .iter()
+                    .find(|(i, _)| i == index)
+                    .map(|(_, a)| *a)
+                    .unwrap_or(0);
                 say(format!(
                     "pedpool: player record +{:#x} = handle {value:#x}, which is entry {index} at 
                      {at:#x}",
@@ -1154,14 +1174,20 @@ fn identify(image: usize, player: usize, entries: &[(usize, usize)]) {
     let mut nearest: Option<(usize, usize, f32, [f32; 3])> = None;
     let mut samples = 0usize;
     for (index, at) in entries.iter().take(12) {
-        let Some(pos) = call_bone(image, *at) else { continue };
+        let Some(pos) = call_bone(image, *at) else {
+            continue;
+        };
         samples += 1;
         let far = (pos[0] * pos[0] + pos[1] * pos[1] + pos[2] * pos[2]).sqrt();
         say(format!(
             "pedpool: entry {index} at {at:#x} bone pos {:.2}, {:.2}, {:.2} ({far:.2} m)",
             pos[0], pos[1], pos[2]
         ));
-        if nearest.as_ref().map(|(_, _, best, _)| far < *best).unwrap_or(true) {
+        if nearest
+            .as_ref()
+            .map(|(_, _, best, _)| far < *best)
+            .unwrap_or(true)
+        {
             nearest = Some((*index, *at, far, pos));
         }
     }
@@ -1221,7 +1247,9 @@ fn write_pos(at: usize, pos: [f32; 3]) -> bool {
 fn write_test(image: usize, entry: usize) {
     let at = entry + 0x70;
     let Some(before) = read_pos(at) else {
-        say(format!("pedwrite: entry {entry:#x} pos unreadable; no write"));
+        say(format!(
+            "pedwrite: entry {entry:#x} pos unreadable; no write"
+        ));
         return;
     };
     let bone_before = call_bone(image, entry);
@@ -1231,7 +1259,9 @@ fn write_test(image: usize, entry: usize) {
         before[0],
         before[1],
         before[2],
-        bone_before.map(|p| format!("{:.2}, {:.2}, {:.2}", p[0], p[1], p[2])).unwrap_or("none".into())
+        bone_before
+            .map(|p| format!("{:.2}, {:.2}, {:.2}", p[0], p[1], p[2]))
+            .unwrap_or("none".into())
     ));
     say(format!(
         "pedwrite: writing {:.2}, {:.2}, {:.2} to {at:#x} for 2 s",
@@ -1276,7 +1306,9 @@ fn write_test(image: usize, entry: usize) {
         after[0],
         after[1],
         after[2],
-        bone_after.map(|p| format!("{:.2}, {:.2}, {:.2}", p[0], p[1], p[2])).unwrap_or("none".into())
+        bone_after
+            .map(|p| format!("{:.2}, {:.2}, {:.2}", p[0], p[1], p[2]))
+            .unwrap_or("none".into())
     ));
     let to_target = ((after[0] - target[0]).powi(2)
         + (after[1] - target[1]).powi(2)
@@ -1340,13 +1372,17 @@ fn camera_nearest(image: usize, entries: &[(usize, usize)]) {
             continue;
         }
         for translation in [[m[3], m[7], m[11]], [m[12], m[13], m[14]]] {
-            if !translation.iter().all(|v| v.is_finite() && v.abs() < 2000.0)
+            if !translation
+                .iter()
+                .all(|v| v.is_finite() && v.abs() < 2000.0)
                 || translation.iter().all(|v| v.abs() < 0.01)
             {
                 continue;
             }
             for (index, at) in entries {
-                let Some(pos) = read_pos(at + 0x70) else { continue };
+                let Some(pos) = read_pos(at + 0x70) else {
+                    continue;
+                };
                 let far = ((pos[0] - translation[0]).powi(2)
                     + (pos[1] - translation[1]).powi(2)
                     + (pos[2] - translation[2]).powi(2))
@@ -1420,7 +1456,9 @@ fn walk_capture(image: usize, entries: &[(usize, usize)]) {
     std::thread::sleep(Duration::from_secs(10));
     let mut scored: Vec<(f32, usize, usize, f32, f32, usize)> = Vec::new();
     for (index, at, start) in before {
-        let Some(end) = read_pos(at + 0x70) else { continue };
+        let Some(end) = read_pos(at + 0x70) else {
+            continue;
+        };
         let d = [end[0] - start[0], end[1] - start[1], end[2] - start[2]];
         let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
         if length < 0.5 {
@@ -1474,7 +1512,9 @@ fn swim_capture(entries: &[(usize, usize)]) {
     ));
     let mut tracks: Vec<(u32, usize, usize, Vec<[f32; 3]>)> = Vec::new();
     for (index, at) in entries {
-        let Some(id) = u32_at(at + 0x9C) else { continue };
+        let Some(id) = u32_at(at + 0x9C) else {
+            continue;
+        };
         if id == 0 {
             continue;
         }
@@ -1519,7 +1559,7 @@ fn swim_capture(entries: &[(usize, usize)]) {
                     let length = (previous[0] * previous[0]
                         + previous[1] * previous[1]
                         + previous[2] * previous[2])
-                    .sqrt();
+                        .sqrt();
                     let dot = (d[0] * previous[0] + d[1] * previous[1] + d[2] * previous[2])
                         / (step * length);
                     turning += dot.clamp(-1.0, 1.0).acos().to_degrees();
@@ -1554,18 +1594,10 @@ fn swim_capture(entries: &[(usize, usize)]) {
 /// atomics only: no locks, no allocation, no logging from inside the setter.
 static TP_ARMED: AtomicBool = AtomicBool::new(false);
 static TP_WILD: AtomicBool = AtomicBool::new(false);
-static TP_OFFSET: [AtomicU32; 3] = [
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-];
+static TP_OFFSET: [AtomicU32; 3] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
 static TP_APPLIED: AtomicU32 = AtomicU32::new(0);
 static TP_PED: AtomicUsize = AtomicUsize::new(0);
-static TP_TARGET: [AtomicU32; 3] = [
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-];
+static TP_TARGET: [AtomicU32; 3] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
 
 /// The setter hook's callback: only the player's ped is touched, and only while
 /// the test is armed. The translation is written into the *source* matrix the
@@ -1636,7 +1668,9 @@ extern "system" fn teleport_write(entity: u64, source: u64, _tag: u32) {
 /// the engine snapped it back. Read-only outside the armed window.
 fn teleport_test(image: usize, entry: usize, distance: f32) {
     let Some(before) = read_pos(entry + 0x70) else {
-        say(format!("pedtp: entry {entry:#x} position unreadable; not arming"));
+        say(format!(
+            "pedtp: entry {entry:#x} position unreadable; not arming"
+        ));
         return;
     };
     let bone_before = call_bone(image, entry);
@@ -1645,7 +1679,9 @@ fn teleport_test(image: usize, entry: usize, distance: f32) {
         before[0],
         before[1],
         before[2],
-        bone_before.map(|b| format!("{:.2}, {:.2}, {:.2}", b[0], b[1], b[2])).unwrap_or("unavailable".to_owned())
+        bone_before
+            .map(|b| format!("{:.2}, {:.2}, {:.2}", b[0], b[1], b[2]))
+            .unwrap_or("unavailable".to_owned())
     ));
     // Sideways, not up: a vertical jump can put the ped into geometry.
     let target = [before[0] + distance, before[1], before[2]];
@@ -1703,7 +1739,9 @@ fn teleport_test(image: usize, entry: usize, distance: f32) {
         std::thread::sleep(Duration::from_millis(200));
     }
     if after.is_some() {
-        say(format!("pedtp: re-found the ped by id {before_id} as entry {after_entry}"));
+        say(format!(
+            "pedtp: re-found the ped by id {before_id} as entry {after_entry}"
+        ));
     }
     let bone_after = call_bone(image, entry);
     match after {
@@ -1721,7 +1759,9 @@ fn teleport_test(image: usize, entry: usize, distance: f32) {
                 after[0],
                 after[1],
                 after[2],
-                bone_after.map(|b| format!("{:.2}, {:.2}, {:.2}", b[0], b[1], b[2])).unwrap_or("unavailable".to_owned())
+                bone_after
+                    .map(|b| format!("{:.2}, {:.2}, {:.2}", b[0], b[1], b[2]))
+                    .unwrap_or("unavailable".to_owned())
             ));
             say(format!(
                 "pedtp: applied {applied} write(s); verdict: {}",
@@ -1739,7 +1779,12 @@ fn teleport_test(image: usize, entry: usize, distance: f32) {
                 .map(|bytes| {
                     bytes
                         .chunks_exact(4)
-                        .map(|word| format!("{:08x}", u32::from_le_bytes(word.try_into().unwrap_or([0; 4]))))
+                        .map(|word| {
+                            format!(
+                                "{:08x}",
+                                u32::from_le_bytes(word.try_into().unwrap_or([0; 4]))
+                            )
+                        })
                         .collect::<Vec<_>>()
                         .join(" ")
                 })
@@ -1892,7 +1937,9 @@ fn waypoint(image: usize) -> Option<[f32; 3]> {
 
 /// Warps any entity the engine knows, by its 16-byte script reference.
 fn warp_entity(image: usize, entity: usize, pos: [f32; 3]) -> bool {
-    let Some(guid) = guid_of(image, entity) else { return false };
+    let Some(guid) = guid_of(image, entity) else {
+        return false;
+    };
     warp_entity_ref_no_offset(image, guid, pos);
     true
 }
@@ -1928,7 +1975,17 @@ pub(crate) fn teleport_entity(image: usize, guid: [u64; 2], pos: [f32; 3]) -> bo
     }
     let xy = crate::scriptvm::pack_xy(pos[0], pos[1]);
     let z = u64::from(pos[2].to_bits());
-    let mut args = [guid[0], guid[1], xy, z, 0, 0, 0, 0, u64::from((-1.0f32).to_bits())];
+    let mut args = [
+        guid[0],
+        guid[1],
+        xy,
+        z,
+        0,
+        0,
+        0,
+        0,
+        u64::from((-1.0f32).to_bits()),
+    ];
     crate::natives::call(image, "SET_ENTITY_COORDS", &mut args, 0).is_some()
 }
 
@@ -1986,7 +2043,8 @@ fn pump_player_teleport(image: usize) {
     let Some(end) = *until else {
         return;
     };
-    let active = crate::natives::call(image, "IS_PLAYER_TELEPORT_ACTIVE", &mut [], 1).is_some_and(|r| r[0] & 0xFF != 0);
+    let active = crate::natives::call(image, "IS_PLAYER_TELEPORT_ACTIVE", &mut [], 1)
+        .is_some_and(|r| r[0] & 0xFF != 0);
     if !active || std::time::Instant::now() > end {
         *until = None;
         return;
@@ -1999,7 +2057,11 @@ fn pump_player_teleport(image: usize) {
 /// Where a waypoint teleport lands: the marker's height when it has one, else the
 /// player's own height (at least 30 m), a little above it.
 pub(crate) fn waypoint_landing(marker: [f32; 3], current_z: Option<f32>) -> [f32; 3] {
-    let z = if marker[2].abs() > 0.5 { marker[2] + 1.0 } else { current_z.unwrap_or(30.0).max(30.0) + 2.0 };
+    let z = if marker[2].abs() > 0.5 {
+        marker[2] + 1.0
+    } else {
+        current_z.unwrap_or(30.0).max(30.0) + 2.0
+    };
     [marker[0], marker[1], z]
 }
 
@@ -2110,7 +2172,12 @@ static NOCLIP_STATE: OnceLock<Mutex<NoclipState>> = OnceLock::new();
 
 /// The no-clip velocity for the held keys, in metres a second: the full chosen speed in the
 /// direction they ask for, at most [`NOCLIP_MAX_MPS`].
-pub fn noclip_velocity(right: [f32; 3], forward: [f32; 3], keys: u32, speed_mps: f32) -> Option<[f32; 3]> {
+pub fn noclip_velocity(
+    right: [f32; 3],
+    forward: [f32; 3],
+    keys: u32,
+    speed_mps: f32,
+) -> Option<[f32; 3]> {
     let held = |bit: u32| f32::from(u8::from(keys & bit != 0));
     let along = held(KEY_BIT_W) - held(KEY_BIT_S);
     let across = held(KEY_BIT_D) - held(KEY_BIT_A);
@@ -2197,7 +2264,10 @@ pub fn script_player_tick(image: usize) {
                         notify("TP: the move did not match this game version");
                         return;
                     }
-                    if let Ok(mut st) = NOCLIP_STATE.get_or_init(|| Mutex::new(NoclipState::new())).lock() {
+                    if let Ok(mut st) = NOCLIP_STATE
+                        .get_or_init(|| Mutex::new(NoclipState::new()))
+                        .lock()
+                    {
                         st.pos = Some(target);
                         st.settle_until = std::time::Instant::now() + Duration::from_millis(1200);
                     }
@@ -2220,7 +2290,10 @@ pub fn script_player_tick(image: usize) {
         }
     }
 
-    let Ok(mut st) = NOCLIP_STATE.get_or_init(|| Mutex::new(NoclipState::new())).lock() else {
+    let Ok(mut st) = NOCLIP_STATE
+        .get_or_init(|| Mutex::new(NoclipState::new()))
+        .lock()
+    else {
         return;
     };
 
@@ -2323,11 +2396,12 @@ pub fn script_player_tick(image: usize) {
     };
     st.pos = Some(cur);
     // A jog is about 4 m/s; the engine may hold the rate lower than asked.
-    let walk = if target_guid == ped_guid && keys & (KEY_BIT_W | KEY_BIT_S | KEY_BIT_A | KEY_BIT_D) != 0 {
-        (speed.min(NOCLIP_MAX_MPS) / 4.0).clamp(1.0, 10.0).to_bits()
-    } else {
-        0
-    };
+    let walk =
+        if target_guid == ped_guid && keys & (KEY_BIT_W | KEY_BIT_S | KEY_BIT_A | KEY_BIT_D) != 0 {
+            (speed.min(NOCLIP_MAX_MPS) / 4.0).clamp(1.0, 10.0).to_bits()
+        } else {
+            0
+        };
     NOCLIP_WALK.store(walk, Ordering::Relaxed);
     // The speed reached, measured while the same keys stay held.
     match st.measured {
@@ -2339,13 +2413,24 @@ pub fn script_player_tick(image: usize) {
                 say(format!(
                     "noclip: asked {:.0} m/s, got {flat:.1} sideways and {rise:.1} up ({}, keys {})",
                     speed.min(NOCLIP_MAX_MPS),
-                    if target_guid == ped_guid { "on foot" } else { "vehicle" },
-                    [(KEY_BIT_W, "W"), (KEY_BIT_A, "A"), (KEY_BIT_S, "S"), (KEY_BIT_D, "D"), (KEY_BIT_SPACE, "Space"), (KEY_BIT_SHIFT, "Shift")]
-                        .iter()
-                        .filter(|(bit, _)| keys & bit != 0)
-                        .map(|(_, name)| *name)
-                        .collect::<Vec<_>>()
-                        .join("+")
+                    if target_guid == ped_guid {
+                        "on foot"
+                    } else {
+                        "vehicle"
+                    },
+                    [
+                        (KEY_BIT_W, "W"),
+                        (KEY_BIT_A, "A"),
+                        (KEY_BIT_S, "S"),
+                        (KEY_BIT_D, "D"),
+                        (KEY_BIT_SPACE, "Space"),
+                        (KEY_BIT_SHIFT, "Shift")
+                    ]
+                    .iter()
+                    .filter(|(bit, _)| keys & bit != 0)
+                    .map(|(_, name)| *name)
+                    .collect::<Vec<_>>()
+                    .join("+")
                 ));
                 st.measured = Some((now, cur, keys));
             }
@@ -2363,7 +2448,14 @@ pub fn script_player_tick(image: usize) {
     };
     // Never leave the map vertically or horizontally: going under the world starved
     // streaming and crashed the game (upstream's note).
-    for (axis, (low, high)) in [(-12_000.0f32, 12_000.0f32), (-12_000.0, 12_000.0), (-100.0, 8_000.0)].iter().enumerate() {
+    for (axis, (low, high)) in [
+        (-12_000.0f32, 12_000.0f32),
+        (-12_000.0, 12_000.0),
+        (-100.0, 8_000.0),
+    ]
+    .iter()
+    .enumerate()
+    {
         if (cur[axis] <= *low && vel[axis] < 0.0) || (cur[axis] >= *high && vel[axis] > 0.0) {
             vel[axis] = 0.0;
         }
@@ -2377,8 +2469,13 @@ pub fn script_player_tick(image: usize) {
     // the ground also lifts the character a little, so it flies instead of walking.
     if target_guid == ped_guid
         && (vel[0] != 0.0 || vel[1] != 0.0)
-        && crate::natives::call(image, "GET_ENTITY_HEIGHT_ABOVE_GROUND", &mut [target_guid[0], target_guid[1], 1], 1)
-            .is_some_and(|r| f32::from_bits(r[0] as u32) < NOCLIP_HOVER_M)
+        && crate::natives::call(
+            image,
+            "GET_ENTITY_HEIGHT_ABOVE_GROUND",
+            &mut [target_guid[0], target_guid[1], 1],
+            1,
+        )
+        .is_some_and(|r| f32::from_bits(r[0] as u32) < NOCLIP_HOVER_M)
     {
         vel[2] = vel[2].max(NOCLIP_LIFT_MPS);
     }
@@ -2422,8 +2519,12 @@ pub fn model_valid_key(image: usize, key: u64) -> bool {
 }
 
 fn set_invincible(image: usize, on: bool) -> bool {
-    let Some(ped) = player_ped(image) else { return false };
-    let Some(guid) = guid_of(image, ped) else { return false };
+    let Some(ped) = player_ped(image) else {
+        return false;
+    };
+    let Some(guid) = guid_of(image, ped) else {
+        return false;
+    };
     let mut args = [guid[0], guid[1], u64::from(on)];
     invoke_slots(image, SET_INVINCIBLE_RVA, &mut args, 0);
     true
@@ -2469,8 +2570,7 @@ pub(crate) fn camera_rot(image: usize) -> Option<[f32; 3]> {
         unsafe { std::mem::transmute(image + CAM_ROT_RVA) };
     let mut out = [0f32; 4];
     unsafe { get(out.as_mut_ptr(), 2) };
-    (out[0].is_finite() && out[2].is_finite() && out != [0.0; 4])
-        .then(|| [out[0], out[1], out[2]])
+    (out[0].is_finite() && out[2].is_finite() && out != [0.0; 4]).then(|| [out[0], out[1], out[2]])
 }
 
 /// Forward and right in world space.
@@ -2480,7 +2580,11 @@ pub(crate) fn camera_rot(image: usize) -> Option<[f32; 3]> {
 /// guesswork. Only when the camera sits on the ped (first person) does it fall
 /// back to the rotation, keeping the last good direction so the frame where the
 /// camera is inside the head cannot flip the controls.
-fn camera_axes(image: usize, ped_pos: [f32; 3], last: Option<[[f32; 3]; 2]>) -> Option<[[f32; 3]; 2]> {
+fn camera_axes(
+    image: usize,
+    ped_pos: [f32; 3],
+    last: Option<[[f32; 3]; 2]>,
+) -> Option<[[f32; 3]; 2]> {
     let cam = camera_pos(image)?;
     let to_ped = [
         ped_pos[0] - cam[0],
@@ -2489,13 +2593,21 @@ fn camera_axes(image: usize, ped_pos: [f32; 3], last: Option<[[f32; 3]; 2]>) -> 
     ];
     let distance = (to_ped[0] * to_ped[0] + to_ped[1] * to_ped[1] + to_ped[2] * to_ped[2]).sqrt();
     let forward = if distance > 1.5 {
-        [to_ped[0] / distance, to_ped[1] / distance, to_ped[2] / distance]
+        [
+            to_ped[0] / distance,
+            to_ped[1] / distance,
+            to_ped[2] / distance,
+        ]
     } else if let Some(axes) = last {
         axes[1]
     } else {
         let rot = camera_rot(image)?;
         let (pitch, yaw) = (rot[0], rot[2]);
-        [-yaw.sin() * pitch.cos(), yaw.cos() * pitch.cos(), pitch.sin()]
+        [
+            -yaw.sin() * pitch.cos(),
+            yaw.cos() * pitch.cos(),
+            pitch.sin(),
+        ]
     };
     // Level it: the camera sits above the player, so an unflattened forward
     // would sink you into the ground as you move. Height is its own control.
@@ -2580,7 +2692,10 @@ fn is_entity_vehicle(image: usize, entity: usize) -> bool {
 /// script-managed vector outputs.
 fn nearby_vehicles(image: usize) -> Vec<usize> {
     let vehicles = live_pool_items(image, VEHICLE_POOL_RVA);
-    say(format!("car: vehicle pool has {} live vehicle(s)", vehicles.len()));
+    say(format!(
+        "car: vehicle pool has {} live vehicle(s)",
+        vehicles.len()
+    ));
     vehicles
 }
 
@@ -2789,12 +2904,7 @@ pub fn vehicle_bring(image: usize) -> String {
 
 /// Finds a loaded vehicle of the selected model in the world pool and brings it
 /// to the player. If none is loaded, Spawn selected creates a fresh one.
-pub fn vehicle_summon(
-    image: usize,
-    class: &str,
-    name: &str,
-    key: Option<u64>,
-) -> String {
+pub fn vehicle_summon(image: usize, class: &str, name: &str, key: Option<u64>) -> String {
     let Some(key) = key else {
         let line = format!("{class} {name} has no 64-bit model key in this build");
         notify(line.clone());
@@ -2804,9 +2914,7 @@ pub fn vehicle_summon(
         .into_iter()
         .find(|hit| hit.model == Some(key))
     else {
-        let line = format!(
-            "no loaded {class} {name} nearby; use Spawn selected to create one"
-        );
+        let line = format!("no loaded {class} {name} nearby; use Spawn selected to create one");
         notify(line.clone());
         return line;
     };
@@ -2889,6 +2997,28 @@ pub fn spawn_vehicle_copy(image: usize, auto_enter: bool) -> String {
     )
 }
 
+/// Spawns a bodyguard: one of the game's named characters (the Wardrobe's Named list),
+/// picked at random, in front of the player.
+pub fn spawn_named_guard(image: usize) -> String {
+    let Some((pos, heading_rad)) = player_spawn_pose(image, 3.5) else {
+        return "player position unreadable".to_owned();
+    };
+    let named = crate::ped_models::NAMED;
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as usize);
+    // A mix of the clock's low bits, so guards made back to back differ.
+    let pick = &named[(seed ^ (seed >> 17)).wrapping_mul(2_654_435_761) % named.len()];
+    crate::scriptvm::start_spawn(
+        image,
+        crate::scriptvm::SpawnKind::Ped,
+        format!("bodyguard {}", pick.label),
+        pick.key,
+        pos,
+        heading_rad,
+    )
+}
+
 /// Spawns a clone of the local player's ped model in front of the player.
 pub fn spawn_player_clone(image: usize) -> String {
     let Some(ped) = player_ped(image) else {
@@ -2931,8 +3061,9 @@ pub fn spawn_nearest_ped_copy(image: usize) -> String {
         let Some(p) = entity_world_pos(image, other) else {
             continue;
         };
-        let d = ((p[0] - origin[0]).powi(2) + (p[1] - origin[1]).powi(2) + (p[2] - origin[2]).powi(2))
-            .sqrt();
+        let d =
+            ((p[0] - origin[0]).powi(2) + (p[1] - origin[1]).powi(2) + (p[2] - origin[2]).powi(2))
+                .sqrt();
         if d.is_finite() && d <= 120.0 && best.is_none_or(|(bd, _)| d < bd) {
             best = Some((d, other));
         }
@@ -2960,7 +3091,12 @@ pub fn spawn_nearest_ped_copy(image: usize) -> String {
 /// The live peds within `radius` metres of the player (not the player), nearest first, at most
 /// `max`, and none closer than `spare` metres (so an explosion on them spares the player).
 /// Read the way `spawn_nearest_ped_copy` reads them: the ped pool's live items.
-pub(crate) fn nearby_ped_positions(image: usize, radius: f32, spare: f32, max: usize) -> Vec<[f32; 3]> {
+pub(crate) fn nearby_ped_positions(
+    image: usize,
+    radius: f32,
+    spare: f32,
+    max: usize,
+) -> Vec<[f32; 3]> {
     let Some(ped) = player_ped(image) else {
         return Vec::new();
     };
@@ -2972,7 +3108,10 @@ pub(crate) fn nearby_ped_positions(image: usize, radius: f32, spare: f32, max: u
         .filter(|other| *other != ped && is_person(image, *other))
         .filter_map(|other| entity_world_pos(image, other))
         .filter_map(|p| {
-            let d = ((p[0] - origin[0]).powi(2) + (p[1] - origin[1]).powi(2) + (p[2] - origin[2]).powi(2)).sqrt();
+            let d = ((p[0] - origin[0]).powi(2)
+                + (p[1] - origin[1]).powi(2)
+                + (p[2] - origin[2]).powi(2))
+            .sqrt();
             (d.is_finite() && d >= spare && d <= radius).then_some((d, p))
         })
         .collect();
@@ -3003,9 +3142,19 @@ pub(crate) fn make_bodyguard(image: usize, guard: [u64; 2]) -> String {
     let Some(group) = call(image, "GET_PED_GROUP_INDEX", &mut [me[0], me[1]], 2) else {
         return "not following".to_owned();
     };
-    call(image, "SET_PED_AS_GROUP_MEMBER", &mut [guard[0], guard[1], group[0], group[1]], 0);
+    call(
+        image,
+        "SET_PED_AS_GROUP_MEMBER",
+        &mut [guard[0], guard[1], group[0], group[1]],
+        0,
+    );
     if is_bound("SET_PED_COMBAT_ABILITY") {
-        call(image, "SET_PED_COMBAT_ABILITY", &mut [guard[0], guard[1], 2], 0);
+        call(
+            image,
+            "SET_PED_COMBAT_ABILITY",
+            &mut [guard[0], guard[1], 2],
+            0,
+        );
     }
     // Fights instead of fleeing, from the start.
     crate::extras::ready_to_fight(image, guard);
@@ -3019,13 +3168,25 @@ pub(crate) fn make_bodyguard(image: usize, guard: [u64; 2]) -> String {
 /// The nearest vehicles within `radius` metres (not the player's own), at most `max`, as
 /// (reference, position). References are made only for these few: making one for every
 /// vehicle in the pool exhausted the game's reference pool (see `nearby_vehicle_hits`).
-pub(crate) fn nearby_vehicle_targets(image: usize, radius: f32, max: usize) -> Vec<([u64; 2], [f32; 3])> {
-    let mut hits: Vec<VehicleHit> = nearby_vehicle_hits(image).into_iter().filter(|h| h.distance <= radius).collect();
+pub(crate) fn nearby_vehicle_targets(
+    image: usize,
+    radius: f32,
+    max: usize,
+) -> Vec<([u64; 2], [f32; 3])> {
+    let mut hits: Vec<VehicleHit> = nearby_vehicle_hits(image)
+        .into_iter()
+        .filter(|h| h.distance <= radius)
+        .collect();
     hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
     let mine = player_vehicle_guid(image);
     hits.into_iter()
         .take(max + 1)
-        .filter_map(|h| Some((guid_of(image, h.entity)?, entity_world_pos_raw(image, h.entity)?)))
+        .filter_map(|h| {
+            Some((
+                guid_of(image, h.entity)?,
+                entity_world_pos_raw(image, h.entity)?,
+            ))
+        })
         .filter(|(guid, _)| Some(*guid) != mine)
         .take(max)
         .collect()
@@ -3058,7 +3219,10 @@ pub(crate) fn nearby_peds(image: usize, radius: f32, max: usize) -> Vec<usize> {
         .filter(|other| *other != ped && is_person(image, *other))
         .filter_map(|other| {
             let p = entity_world_pos(image, other)?;
-            let d = ((p[0] - origin[0]).powi(2) + (p[1] - origin[1]).powi(2) + (p[2] - origin[2]).powi(2)).sqrt();
+            let d = ((p[0] - origin[0]).powi(2)
+                + (p[1] - origin[1]).powi(2)
+                + (p[2] - origin[2]).powi(2))
+            .sqrt();
             (d.is_finite() && d <= radius).then_some((d, other))
         })
         .collect();
@@ -3075,7 +3239,9 @@ pub(crate) fn seat_ped_in(image: usize, ped: [u64; 2], vehicle: [u64; 2], seat: 
 /// the driver's seat if that is the only one free. The seat, or None when none is free.
 pub(crate) fn seat_in_player_vehicle(image: usize, ped: [u64; 2]) -> Option<i32> {
     let vehicle = player_vehicle_guid(image)?;
-    let seat = (0..=6).chain([-1]).find(|&s| is_vehicle_seat_free(image, vehicle, s))?;
+    let seat = (0..=6)
+        .chain([-1])
+        .find(|&s| is_vehicle_seat_free(image, vehicle, s))?;
     let mut args = [ped[0], ped[1], vehicle[0], vehicle[1], seat as u32 as u64];
     invoke_slots(image, SET_PED_INTO_VEHICLE_RVA, &mut args, 0);
     Some(seat)
@@ -3133,8 +3299,9 @@ pub fn spawn_nearest_object_copy(image: usize) -> String {
         let Some(p) = entity_world_pos(image, obj) else {
             continue;
         };
-        let d = ((p[0] - origin[0]).powi(2) + (p[1] - origin[1]).powi(2) + (p[2] - origin[2]).powi(2))
-            .sqrt();
+        let d =
+            ((p[0] - origin[0]).powi(2) + (p[1] - origin[1]).powi(2) + (p[2] - origin[2]).powi(2))
+                .sqrt();
         if d.is_finite() && d <= 60.0 && best.is_none_or(|(bd, _)| d < bd) {
             best = Some((d, obj));
         }
@@ -3183,8 +3350,9 @@ pub fn spawn_object_native(image: usize) -> String {
         let Some(p) = entity_world_pos(image, obj) else {
             continue;
         };
-        let d = ((p[0] - origin[0]).powi(2) + (p[1] - origin[1]).powi(2) + (p[2] - origin[2]).powi(2))
-            .sqrt();
+        let d =
+            ((p[0] - origin[0]).powi(2) + (p[1] - origin[1]).powi(2) + (p[2] - origin[2]).powi(2))
+                .sqrt();
         if d.is_finite() && d <= 60.0 && best.is_none_or(|(bd, _)| d < bd) {
             best = Some((d, obj));
         }
@@ -3207,8 +3375,9 @@ fn nearby_prop_models(image: usize, origin: [f32; 3]) -> Vec<(f32, u64)> {
         let Some(p) = entity_world_pos(image, obj) else {
             continue;
         };
-        let d = ((p[0] - origin[0]).powi(2) + (p[1] - origin[1]).powi(2) + (p[2] - origin[2]).powi(2))
-            .sqrt();
+        let d =
+            ((p[0] - origin[0]).powi(2) + (p[1] - origin[1]).powi(2) + (p[2] - origin[2]).powi(2))
+                .sqrt();
         if !d.is_finite() || d > 100.0 {
             continue;
         }
@@ -3243,7 +3412,11 @@ pub fn prop_model_list(image: usize) -> String {
         .enumerate()
         .map(|(i, (_, key))| format!("{}: {key:#018X}", i + 1))
         .collect();
-    format!("{} prop model(s) nearby — {}", models.len(), list.join(", "))
+    format!(
+        "{} prop model(s) nearby — {}",
+        models.len(),
+        list.join(", ")
+    )
 }
 
 /// Creates a prop of the chosen nearby model (0 = nearest) in front of the player.
@@ -3303,7 +3476,9 @@ fn create_prop(image: usize, key: u64, pos: [f32; 3], heading: f32) -> String {
     }
     let line = format!(
         "prop {key:#018X} created at {created:#X}: in object pool {in_pool}, model reads {} ({})",
-        model.map(|m| format!("{m:#018X}")).unwrap_or_else(|| "unreadable".to_owned()),
+        model
+            .map(|m| format!("{m:#018X}"))
+            .unwrap_or_else(|| "unreadable".to_owned()),
         if same { "match" } else { "mismatch" }
     );
     notify(line.clone());
@@ -3326,7 +3501,8 @@ pub fn delete_spawned_props(image: usize) -> String {
     if spawned.is_empty() {
         return "no spawned props to delete".to_owned();
     }
-    let delete: unsafe extern "C" fn(usize) = unsafe { std::mem::transmute(image + OBJECT_DESTROY_RVA) };
+    let delete: unsafe extern "C" fn(usize) =
+        unsafe { std::mem::transmute(image + OBJECT_DESTROY_RVA) };
     for ptr in &spawned {
         unsafe { delete(*ptr) };
     }
@@ -3347,12 +3523,13 @@ static DESTROYED: std::sync::Mutex<Option<(Vec<usize>, std::time::Instant)>> =
 /// Confirms the destroyed props actually left the object pool (after the game
 /// finishes them). Called from the script thread every tick.
 pub fn poll_deletions(image: usize) {
-    let due = DESTROYED.lock().ok().and_then(|mut pending| {
-        match pending.as_ref() {
+    let due = DESTROYED
+        .lock()
+        .ok()
+        .and_then(|mut pending| match pending.as_ref() {
             Some((list, at)) if at.elapsed() >= std::time::Duration::from_secs(1) => pending.take(),
             _ => None,
-        }
-    });
+        });
     let Some((list, _)) = due else {
         return;
     };
@@ -3381,8 +3558,7 @@ pub fn change_player_ped_to(image: usize, entity: usize) -> bool {
         IS_SWITCH_IN_PROGRESS_RVA,
         &mut busy,
         1,
-    )[0]
-        & 0xFF
+    )[0] & 0xFF
         != 0
     {
         return false;
@@ -3391,7 +3567,13 @@ pub fn change_player_ped_to(image: usize, entity: usize) -> bool {
         return false;
     };
     let mut args = [0u64, reference[0], reference[1], 0, 0, 0];
-    crate::natives::call_or(image, "CHANGE_PLAYER_PED", CHANGE_PLAYER_PED_RVA, &mut args, 1)[0] & 0xFF
+    crate::natives::call_or(
+        image,
+        "CHANGE_PLAYER_PED",
+        CHANGE_PLAYER_PED_RVA,
+        &mut args,
+        1,
+    )[0] & 0xFF
         != 0
 }
 
@@ -3431,9 +3613,12 @@ pub fn cpp_selftest(image: usize) {
         if ped == me {
             continue;
         }
-        let Some(p) = entity_world_pos(image, ped) else { continue };
-        let d = ((p[0] - origin[0]).powi(2) + (p[1] - origin[1]).powi(2) + (p[2] - origin[2]).powi(2))
-            .sqrt();
+        let Some(p) = entity_world_pos(image, ped) else {
+            continue;
+        };
+        let d =
+            ((p[0] - origin[0]).powi(2) + (p[1] - origin[1]).powi(2) + (p[2] - origin[2]).powi(2))
+                .sqrt();
         if !d.is_finite() || d > 25.0 || d < 0.5 {
             continue;
         }
@@ -3455,7 +3640,9 @@ pub fn cpp_selftest(image: usize) {
     let moved = after_ref == Some(target_ref) && after != Some(me);
     crate::scan::log(&format!(
         "cpp: switch to ped {target:#X} at {dist:.1} m returned {ok}; player was {me:#X} {me_ref:X?}, now {} {after_ref:X?} -> {}",
-        after.map(|p| format!("{p:#X}")).unwrap_or_else(|| "none".to_owned()),
+        after
+            .map(|p| format!("{p:#X}"))
+            .unwrap_or_else(|| "none".to_owned()),
         if moved { "SWITCHED" } else { "not switched" }
     ));
 }
@@ -3511,7 +3698,7 @@ pub fn vehicle_repair(image: usize) -> String {
     line
 }
 
-fn is_vehicle_seat_free(image: usize, vehicle_guid: [u64; 2], seat: i32) -> bool {
+pub(crate) fn is_vehicle_seat_free(image: usize, vehicle_guid: [u64; 2], seat: i32) -> bool {
     let mut args = [vehicle_guid[0], vehicle_guid[1], seat as u32 as u64];
     (invoke_slots(image, IS_VEHICLE_SEAT_FREE_RVA, &mut args, 1)[0] & 0xFF) != 0
 }
@@ -3789,7 +3976,9 @@ fn big_test(image: usize, entry: Option<usize>, distance: f32) {
             set_status(format!(
                 "TP: ped moved {moved:.0} m of {distance:.0} ({applied} writes) — did YOU move?"
             ));
-            say(format!("BIG: entry moved {moved:.2} m of {distance:.0}, {applied} writes"));
+            say(format!(
+                "BIG: entry moved {moved:.2} m of {distance:.0}, {applied} writes"
+            ));
         }
         _ => {
             set_status(format!(
@@ -3853,7 +4042,8 @@ pub fn hotkeys() {
         loop {
             // SAFETY: GetAsyncKeyState only reads keyboard state.
             let down = |vk: i32| unsafe { GetAsyncKeyState(vk) } < 0;
-            let ours = ours_in_front() && !crate::menu::visible() && !OVERLAY_KEYS.load(Ordering::Relaxed);
+            let ours =
+                ours_in_front() && !crate::menu::visible() && !OVERLAY_KEYS.load(Ordering::Relaxed);
             let (f4, f5, f6, f12) = if ours {
                 (down(0x73), down(0x74), down(0x75), down(0x7B))
             } else {
@@ -3876,7 +4066,11 @@ pub fn hotkeys() {
                 notify(format!(
                     "NOCLIP {} — {}",
                     if on { "on" } else { "off" },
-                    if on { "WASD to fly, Space/Shift up and down" } else { "off" }
+                    if on {
+                        "WASD to fly, Space/Shift up and down"
+                    } else {
+                        "off"
+                    }
                 ));
             }
             // Publish movement key mask atomically; the script thread executes
@@ -3922,7 +4116,9 @@ pub static OVERLAY_KEYS: AtomicBool = AtomicBool::new(false);
 
 /// Whether one of this process's windows is in front.
 pub(crate) fn ours_in_front() -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
     let mut process = 0;
     // SAFETY: plain queries; room for the answer.
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut process) };
@@ -3958,12 +4154,16 @@ fn walk(image: usize, start: usize, pool_base: usize, stride: u32, capacity: u32
             return;
         }
         if visited.contains(&current) {
-            say(format!("pedpool: hop {hop}: {current:#x} repeats, stopping"));
+            say(format!(
+                "pedpool: hop {hop}: {current:#x} repeats, stopping"
+            ));
             return;
         }
         visited.push(current);
         let Some(table) = u64_at(current) else {
-            say(format!("pedpool: hop {hop}: {current:#x} unreadable, stopping"));
+            say(format!(
+                "pedpool: hop {hop}: {current:#x} unreadable, stopping"
+            ));
             return;
         };
         let table = table as usize;
@@ -3985,7 +4185,10 @@ fn walk(image: usize, start: usize, pool_base: usize, stride: u32, capacity: u32
             for (field, chunk) in bytes.chunks_exact(8).enumerate() {
                 let value = u64::from_le_bytes(chunk.try_into().unwrap_or([0; 8])) as usize;
                 let clean = value & !0xF;
-                if clean >= pool_base && clean < pool_end && (clean - pool_base) % stride as usize == 0 {
+                if clean >= pool_base
+                    && clean < pool_end
+                    && (clean - pool_base) % stride as usize == 0
+                {
                     let index = (clean - pool_base) / stride as usize;
                     say(format!(
                         "pedpool: hop {hop} +{:#x} holds pool entry {index} at {clean:#x}{}",
@@ -4066,9 +4269,7 @@ fn probe(image: usize) -> usize {
     ));
     let summary: Vec<String> = tables
         .iter()
-        .map(|(table, count)| {
-            format!("{count}x 0x{table:x} ({})", rva_of(image, *table))
-        })
+        .map(|(table, count)| format!("{count}x 0x{table:x} ({})", rva_of(image, *table)))
         .collect();
     say(format!("pedpool: entry vtables: {}", summary.join(", ")));
     for (index, entry, table, word08) in &samples {
@@ -4122,7 +4323,9 @@ fn probe(image: usize) -> usize {
         LOCAL_PLAYER.store(player, Ordering::Relaxed);
     }
     for slot in 0..LIST_SLOTS {
-        let Some(raw) = u64_at(array + slot * 8) else { break };
+        let Some(raw) = u64_at(array + slot * 8) else {
+            break;
+        };
         if raw == 0 {
             continue;
         }
@@ -4169,7 +4372,9 @@ fn probe(image: usize) -> usize {
                 let where_ = entry
                     .map(|index| format!("pool entry {index}"))
                     .unwrap_or_else(|| "not a pool entry".to_owned());
-                say(format!("playerped: the engine global holds 0x{ped:x} ({where_})"));
+                say(format!(
+                    "playerped: the engine global holds 0x{ped:x} ({where_})"
+                ));
                 set_status(format!("TP: player ped 0x{ped:x} ({where_})"));
             } else {
                 say("playerped: the engine global is empty".to_owned());
@@ -4177,7 +4382,8 @@ fn probe(image: usize) -> usize {
             let teleport = std::env::var("VICTORY_TELEPORT").is_ok();
             // The pair thunk is always used here: it is the only one that can
             // carry a teleport, and F9 needs it without a relaunch.
-            let installed = crate::codehook::install_pair(image, SETTER_RVA, teleport_write as usize);
+            let installed =
+                crate::codehook::install_pair(image, SETTER_RVA, teleport_write as usize);
             match installed {
                 Ok(count) => say(format!(
                     "pedhook: {count} call site(s) of the setter 0x{SETTER_RVA:X} now {}; nothing else is changed",
@@ -4212,7 +4418,9 @@ fn probe(image: usize) -> usize {
         // `VICTORY_PEDWATCH=1` runs it once; nothing else arms the registers.
         if std::env::var("VICTORY_PEDWATCH").is_ok() && !WATCHED.swap(true, Ordering::SeqCst) {
             let line = crate::writewatch::arm(&[entry + 0x70], "ped +0x70");
-            say(format!("pedwrite: {line} (entry {entry:#x} +0x70, no writes from the mod)"));
+            say(format!(
+                "pedwrite: {line} (entry {entry:#x} +0x70, no writes from the mod)"
+            ));
         }
     }
     // One pool record once, so the pool's fields are in the log too.
@@ -4249,7 +4457,11 @@ fn sync_switches() {
             notify(format!(
                 "FLY {} — {}",
                 if fly_row { "on" } else { "off" },
-                if fly_row { "WASD to move, Space/Shift up and down" } else { "back on the ground" }
+                if fly_row {
+                    "WASD to move, Space/Shift up and down"
+                } else {
+                    "back on the ground"
+                }
             ));
         }
     } else if fly_row != NOCLIP.load(Ordering::SeqCst) {
@@ -4311,7 +4523,12 @@ mod noclip_tests {
 
     #[test]
     fn every_direction_gets_the_full_chosen_speed() {
-        for keys in [KEY_BIT_W, KEY_BIT_A, KEY_BIT_SPACE, KEY_BIT_W | KEY_BIT_D | KEY_BIT_SHIFT] {
+        for keys in [
+            KEY_BIT_W,
+            KEY_BIT_A,
+            KEY_BIT_SPACE,
+            KEY_BIT_W | KEY_BIT_D | KEY_BIT_SHIFT,
+        ] {
             let v = noclip_velocity(R, F, keys, 50.0).expect("moving");
             assert!((size(v) - 50.0).abs() < 1e-2, "keys {keys}: {v:?}");
         }
@@ -4335,7 +4552,12 @@ pub(crate) enum PoolKind {
 
 /// Entities of one pool within `radius` metres of `origin`, with their positions, read
 /// from memory (no game calls). The player's ped is left out of `People`.
-pub(crate) fn pool_positions_near(image: usize, kind: PoolKind, origin: [f32; 3], radius: f32) -> Vec<(usize, [f32; 3])> {
+pub(crate) fn pool_positions_near(
+    image: usize,
+    kind: PoolKind,
+    origin: [f32; 3],
+    radius: f32,
+) -> Vec<(usize, [f32; 3])> {
     let rva = match kind {
         PoolKind::People => POOL_RVA,
         PoolKind::Vehicles => VEHICLE_POOL_RVA,
@@ -4347,7 +4569,10 @@ pub(crate) fn pool_positions_near(image: usize, kind: PoolKind, origin: [f32; 3]
         .filter(|e| kind != PoolKind::People || (Some(*e) != me && is_person(image, *e)))
         .filter_map(|e| {
             let p = entity_world_pos(image, e)?;
-            let d = ((p[0] - origin[0]).powi(2) + (p[1] - origin[1]).powi(2) + (p[2] - origin[2]).powi(2)).sqrt();
+            let d = ((p[0] - origin[0]).powi(2)
+                + (p[1] - origin[1]).powi(2)
+                + (p[2] - origin[2]).powi(2))
+            .sqrt();
             (d.is_finite() && d <= radius).then_some((e, p))
         })
         .collect()

@@ -223,6 +223,12 @@ thread_local! {
     static CURRENT_TICK_THREAD: Cell<usize> = const { Cell::new(0) };
 }
 
+/// The script thread being ticked now (0 outside a tick), for item gives made from a
+/// spawn finishing.
+pub(crate) fn current_thread() -> usize {
+    CURRENT_TICK_THREAD.with(Cell::get)
+}
+
 fn now_ms() -> u64 {
     EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
@@ -1162,6 +1168,13 @@ pub fn last_ped_spawn() -> Option<[u64; 2]> {
     LAST_PED_SPAWN.lock().ok().and_then(|slot| *slot)
 }
 
+/// The reference of the most recent successful vehicle spawn (the sky jet waits on it).
+static LAST_VEHICLE_SPAWN: Mutex<Option<[u64; 2]>> = Mutex::new(None);
+
+pub(crate) fn last_vehicle_spawn() -> Option<[u64; 2]> {
+    LAST_VEHICLE_SPAWN.lock().ok().and_then(|slot| *slot)
+}
+
 /// Starts an asynchronous vehicle, ped, or object spawn.
 /// Must be called from the script thread (inside `vehicles::script_thread_tick`).
 pub fn start_spawn(
@@ -1425,6 +1438,11 @@ fn finish_spawn(image: usize, active: &mut ActiveSpawn, made: [u64; 2]) -> Strin
     } else {
         format!("spawned {} in front of you", active.label)
     };
+    if matches!(active.kind, SpawnKind::Vehicle { .. })
+        && let Ok(mut slot) = LAST_VEHICLE_SPAWN.lock()
+    {
+        *slot = Some(made);
+    }
     if matches!(active.kind, SpawnKind::Ped)
         && let Ok(mut slot) = LAST_PED_SPAWN.lock()
     {

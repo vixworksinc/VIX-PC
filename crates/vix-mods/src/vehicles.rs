@@ -390,10 +390,10 @@ pub fn script_thread_tick(image: usize) {
                 }
                 Action::ClonePlayerPed => crate::pedpool::spawn_player_clone(image),
                 Action::SpawnPassenger => crate::pedpool::spawn_random_passenger(image),
-                // A copy of the player that gets the Weapons page's loadout once it is made.
+                // A random named character, armed the moment it is made.
                 Action::SpawnGuard => {
                     crate::scriptvm::arm_next_ped();
-                    crate::pedpool::spawn_player_clone(image)
+                    crate::pedpool::spawn_named_guard(image)
                 }
                 Action::SpawnNearestPedCopy => crate::pedpool::spawn_nearest_ped_copy(image),
                 Action::SpawnNearestObjectCopy => crate::pedpool::spawn_object_native(image),
