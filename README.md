@@ -20,12 +20,18 @@
 >   here will be removed.
 
 **Play your own Xbox Series copy of the game (version 1.0.2.1) on a Windows PC.** VIX-PC is
-[larp](https://github.com/larpcity/larp) (a VIctory-based runtime) that you build yourself
-from this source, plus VIX-PC's in-game F8 mod menu and keyboard layout.
+[larp](https://github.com/larpcity/larp) (a VIctory-based runtime), plus VIX-PC's in-game F8
+mod menu and keyboard layout.
 
-- **Built on your PC.** There are no prebuilt programs in this repository: the setup compiles
-  VIX-PC on your own PC. The only prebuilt files are AMD's and NVIDIA's own signed DLLs for
-  frame generation and DLSS (`fsr\`, `dlss\`), unchanged.
+> **Easiest way to play: download `VIX-PC-prebuilt.zip` from the
+> [latest release](https://github.com/vixworksinc/VIX-PC/releases/latest), unzip it and
+> double-click `Start VIX-PC.cmd`.** No coding, no build tools, nothing else to install.
+> See [Play the prebuilt zip](#play-the-prebuilt-zip).
+
+- **Prebuilt or built on your PC.** The release has a ready-to-play zip, built from this exact
+  source. If you'd rather not run a program you didn't build, the setup compiles VIX-PC on your
+  own PC instead. The other prebuilt files are AMD's and NVIDIA's own signed DLLs for frame
+  generation and DLSS (`fsr\`, `dlss\`), unchanged.
 - **One double-click.** `Start VIX-PC.cmd` runs a short setup the first time: it asks before it
   installs anything.
 - **No game files.** You need your own copy of the game. No game files are included or
@@ -33,7 +39,24 @@ from this source, plus VIX-PC's in-game F8 mod menu and keyboard layout.
 - **Work in progress.** It plays well on the test PC (30 fps rendered, 60 on screen), with known problems (see
   [Where it stands](#where-it-stands)).
 
-**New in this version (7 December 2026):**
+**New in this version (8 December 2026):**
+
+- **Prebuilt zip:** play without building anything (see above).
+- **New menu pages:** NPC Torture, Spawners, Time and Recovery, so every row is easier to find.
+- **Aimbot and ESP** (Weapons page): shots snap to the nearest person in your aim cone; ESP
+  draws boxes around the people near you (people only, no animals).
+- **Bodyguards:** they fight cops too instead of running, and when you ride as a passenger one
+  of them takes the wheel. In a helicopter or plane they fly it on autopilot to your waypoint.
+- **Switch seats** and **Destroy my engine** (Vehicles page): kill your own engine to crash a
+  plane or spin a helicopter down.
+- **Car crusher** (NPC Torture): two supercars with drivers smash into whoever you shoot, or
+  aim at someone and press J.
+- **Freeze time** (Time page): everyone and everything around you stops; you keep moving.
+- **Sky jet plane:** stand by a plane and pick it as the sky jet used for skydiving.
+- **No falling through floors:** with no-clip off, the floor of the room you're in is kept
+  loaded, so you don't drop through interiors you didn't walk into.
+
+**7 December 2026:**
 
 - **larp brought up to date:** 288 newer larp changes are in. The biggest one: the game's
   pipelines are prepared before you leave the title screen, so new areas and effects no
@@ -53,8 +76,9 @@ from this source, plus VIX-PC's in-game F8 mod menu and keyboard layout.
 
 ## Is it safe? (antivirus warnings)
 
-**You don't need any suspicious files to use VIX-PC, and you should never turn off your
-antivirus for it.** You build the program yourself from source code anyone can read.
+**You should never turn off your antivirus for VIX-PC.** All of it is source code anyone can
+read; the prebuilt zip is built from that same source. If you want to be sure, build it
+yourself with the setup instead.
 
 **Why an antivirus might still warn you.** Emulators do some things malware also does:
 
@@ -124,7 +148,32 @@ it reaches 100%. Let it finish, and don't start the game twice at once.
 
 ## How to play
 
-### Install in one click
+### Play the prebuilt zip
+
+You need: a Windows 10 or 11 PC (64-bit), a DirectX 12 graphics card with ray tracing (NVIDIA
+RTX or AMD Radeon RX 6000 or newer), about 15 GB free, and your own copy of the game (its
+`game_scarlett_master.exe`). Nothing else: no coding, no build tools.
+
+1. **Download `VIX-PC-prebuilt.zip`** from the
+   [latest release](https://github.com/vixworksinc/VIX-PC/releases/latest).
+2. **Unblock it:** right-click the zip → **Properties** → tick **Unblock** → **OK**. (Windows
+   marks downloaded files and asks about each one otherwise.)
+3. **Unzip it** anywhere you like (right-click → **Extract All**), for example to
+   `C:\Games\VIX-PC`. Not inside Program Files.
+4. **Double-click `Start VIX-PC.cmd`.** The first time it asks two quick questions (Y or N):
+   frame generation on or off, and, on NVIDIA cards, raising the driver's shader memory
+   (Windows asks for administrator once; say yes, it prevents crashes).
+5. **Pick your game's `game_scarlett_master.exe`** in the window that opens. It's remembered.
+6. **Wait for the shaders** the first time (a count at the top of the screen). Input is held
+   until it reaches 100%.
+
+After that, `Start VIX-PC.cmd` starts the game straight away. To update, download the new zip
+and unzip it over the old folder.
+
+If Windows says *"Windows protected your PC"*, click **More info**, then **Run anyway**: the
+program isn't signed, so Windows doesn't know who made it.
+
+### Install in one click (builds on your PC)
 
 You need: a Windows 10 or 11 PC, a DirectX 12 graphics card with ray tracing (NVIDIA RTX or
 AMD Radeon RX 6000 or newer), about 30 GB free, an internet connection, and your own copy of

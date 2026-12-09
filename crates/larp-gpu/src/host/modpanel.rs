@@ -952,14 +952,94 @@ fn process_memory() -> (u64, u64) {
     (c.WorkingSetSize as u64, c.PagefileUsage as u64)
 }
 
-/// The panels, kept across frames for the present thread.
-static PANELS: std::sync::Mutex<Option<(ModPanel, HudPanel)>> = std::sync::Mutex::new(None);
+// ---------------------------------------------------------------------------
+// ESP boxes
 
-/// Draws the FPS box or notification and the F8 panel over `back`, which is in
-/// COPY_DEST on `list`. Called at present, after the frame and before larp's own overlay.
+/// The ESP's boxes (`vix_mods::esp`): each side of a box is a copy of a solid strip, so
+/// nothing is painted per frame. One horizontal and one vertical strip per colour (white,
+/// red, green), written once.
+pub(super) struct EspPanel {
+    strips: [[Option<Surface>; 2]; 3],
+}
+
+impl EspPanel {
+    pub(super) fn new() -> EspPanel {
+        EspPanel { strips: Default::default() }
+    }
+
+    pub(super) fn draw(&mut self, host: &Host, list: &ID3D12GraphicsCommandList, back: &ID3D12Resource, (width, height): (u32, u32), format: DXGI_FORMAT) {
+        if !crate::mods::enabled() {
+            return;
+        }
+        let boxes = vix_mods::esp::boxes();
+        if boxes.is_empty() {
+            return;
+        }
+        let Some(encoding) = Encoding::of(format) else {
+            return;
+        };
+        const COLOURS: [[u8; 4]; 3] = [[235, 235, 235, 255], [255, 48, 48, 255], [64, 230, 96, 255]];
+        const LONG: u32 = 2048;
+        const THIN: u32 = 8;
+        for (c, colour) in COLOURS.iter().enumerate() {
+            for (o, size) in [(LONG, THIN), (THIN, LONG)].into_iter().enumerate() {
+                let slot = &mut self.strips[c][o];
+                if Surface::fit(slot, host, size, format, encoding)
+                    && let Some(surface) = slot.as_mut()
+                {
+                    let (w, h) = surface.room;
+                    let picture: Vec<u8> = colour.iter().copied().cycle().take((w * h * 4) as usize).collect();
+                    surface.write(&picture, w, h);
+                }
+            }
+        }
+        let half = height as f32 / 2.0;
+        let thick = (height / 540).clamp(2, THIN);
+        for b in boxes {
+            let to_px = |p: [f32; 2]| (width as f32 / 2.0 + p[0] * half, half - p[1] * half);
+            let (tx, ty) = to_px(b.top);
+            let (bx, by) = to_px(b.bottom);
+            let tall = by - ty;
+            if !(tall.is_finite() && tall >= 6.0 && tall < height as f32 * 2.0) {
+                continue;
+            }
+            let wide = tall * 0.45;
+            let cx = (tx + bx) / 2.0;
+            let (left, top) = ((cx - wide / 2.0) as i32, ty as i32);
+            let (w, h) = ((wide as u32).max(thick), (tall as u32).max(thick));
+            if left + w as i32 <= 0 || top + h as i32 <= 0 || left >= width as i32 || top >= height as i32 {
+                continue;
+            }
+            let c = usize::from(b.color.min(2));
+            let clip = |x: i32, y: i32, w: u32, h: u32| -> Option<((i32, i32), (u32, u32))> {
+                let (x0, y0) = (x.max(0), y.max(0));
+                let (x1, y1) = ((x + w as i32).min(width as i32), (y + h as i32).min(height as i32));
+                (x1 > x0 && y1 > y0).then(|| ((x0, y0), ((x1 - x0) as u32, (y1 - y0) as u32)))
+            };
+            let sides = [
+                (0, clip(left, top, w.min(LONG), thick)),
+                (0, clip(left, top + h as i32 - thick as i32, w.min(LONG), thick)),
+                (1, clip(left, top, thick, h.min(LONG))),
+                (1, clip(left + w as i32 - thick as i32, top, thick, h.min(LONG))),
+            ];
+            for (o, side) in sides {
+                if let (Some((at, size)), Some(surface)) = (side, self.strips[c][o].as_mut()) {
+                    surface.copy(list, back, at, size, (width, height), false);
+                }
+            }
+        }
+    }
+}
+
+/// The panels, kept across frames for the present thread.
+static PANELS: std::sync::Mutex<Option<(ModPanel, HudPanel, EspPanel)>> = std::sync::Mutex::new(None);
+
+/// Draws the ESP boxes, the FPS box or notification and the F8 panel over `back`, which is
+/// in COPY_DEST on `list`. Called at present, after the frame and before larp's own overlay.
 pub(crate) fn record(host: &Host, list: &ID3D12GraphicsCommandList, back: &ID3D12Resource, format: DXGI_FORMAT, width: u32, height: u32) {
     let mut panels = PANELS.lock().unwrap_or_else(|e| e.into_inner());
-    let (panel, hud) = panels.get_or_insert_with(|| (ModPanel::new(), HudPanel::new()));
+    let (panel, hud, esp) = panels.get_or_insert_with(|| (ModPanel::new(), HudPanel::new(), EspPanel::new()));
+    esp.draw(host, list, back, (width, height), format);
     hud.draw(host, list, back, (width, height), format, None);
     panel.draw(host, list, back, (width, height), format, None);
 }

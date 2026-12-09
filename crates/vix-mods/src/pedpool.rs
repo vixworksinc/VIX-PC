@@ -2096,7 +2096,7 @@ fn set_entity_velocity_ref(image: usize, guid: [u64; 2], vel: [f32; 3]) {
     invoke_slots(image, SET_ENTITY_VELOCITY_RVA, &mut args, 0);
 }
 
-fn vehicle_ped_is_using(image: usize, ped_guid: [u64; 2]) -> Option<[u64; 2]> {
+pub(crate) fn vehicle_ped_is_using(image: usize, ped_guid: [u64; 2]) -> Option<[u64; 2]> {
     let mut args = [ped_guid[0], ped_guid[1], 0];
     let ret = invoke_slots(image, GET_VEHICLE_PED_IS_USING_RVA, &mut args, 2);
     (ret[0] != 0 || ret[1] != 0).then_some([ret[0], ret[1]])
@@ -2726,7 +2726,7 @@ pub(crate) fn entity_world_pos_raw(image: usize, entity: usize) -> Option<[f32; 
     entity_pos(image, entity).or_else(|| read_pos(entity + 0x70))
 }
 
-fn entity_world_pos(image: usize, entity: usize) -> Option<[f32; 3]> {
+pub(crate) fn entity_world_pos(image: usize, entity: usize) -> Option<[f32; 3]> {
     entity_world_pos_raw(image, entity)
 }
 
@@ -3158,6 +3158,16 @@ pub(crate) fn make_bodyguard(image: usize, guard: [u64; 2]) -> String {
     }
     // Fights instead of fleeing, from the start.
     crate::extras::ready_to_fight(image, guard);
+    // Never scared off: gunfire, sirens and the police do not send a bodyguard running.
+    // They fight whoever goes for the player or for them (extras::protect_player).
+    if crate::natives::is_bound("SET_BLOCKING_OF_NON_TEMPORARY_EVENTS") {
+        call(
+            image,
+            "SET_BLOCKING_OF_NON_TEMPORARY_EVENTS",
+            &mut [guard[0], guard[1], 1],
+            0,
+        );
+    }
     crate::scan::log(&format!(
         "bodyguard: {:016x}:{:016x} put in group {:#x}:{:#x}",
         guard[0], guard[1], group[0], group[1]
@@ -4581,4 +4591,33 @@ pub(crate) fn pool_positions_near(
 /// One entity's position from memory, if it is still in its pool's memory.
 pub(crate) fn entity_position(image: usize, entity: usize) -> Option<[f32; 3]> {
     entity_world_pos(image, entity)
+}
+
+/// The vehicles within `radius` metres of the player (the player's own included), nearest
+/// first, as (distance, model key): for the Sky jet's "save this plane".
+pub(crate) fn nearby_vehicle_models(image: usize, radius: f32) -> Vec<(f32, u64)> {
+    let mut hits: Vec<(f32, u64)> = nearby_vehicle_hits(image)
+        .into_iter()
+        .filter(|h| h.distance <= radius)
+        .filter_map(|h| Some((h.distance, h.model?)))
+        .collect();
+    hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    hits
+}
+
+/// The live entries of the ped pool right now (memory reads only), for checks that must
+/// not touch an entry that was freed since it was found (the ESP).
+pub(crate) fn live_ped_entries(image: usize) -> Vec<usize> {
+    live_pool_items(image, POOL_RVA)
+}
+
+/// Whether no-clip is on.
+pub(crate) fn noclip_on() -> bool {
+    NOCLIP.load(Ordering::Acquire)
+}
+
+/// Collision on for the player (the same call no-clip's release makes), so they stand on
+/// floors again whatever turned it off.
+pub(crate) fn keep_solid(image: usize, guid: [u64; 2]) {
+    set_entity_collision_ref(image, guid, true, true);
 }

@@ -781,7 +781,11 @@ fn protect_player(image: usize, guards: &[[u64; 2]], me: [u64; 2]) {
             || yes(
                 "HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY",
                 &mut [s[0], s[1], me[0], me[1], 1, 1],
-            );
+            )
+            // Anyone fighting a bodyguard (the police included, once they go for them).
+            || guards
+                .iter()
+                .any(|g| yes("IS_PED_IN_COMBAT", &mut [s[0], s[1], g[0], g[1]]));
         if hostile {
             threats.push(s);
         }
@@ -805,8 +809,8 @@ fn protect_player(image: usize, guards: &[[u64; 2]], me: [u64; 2]) {
             let (_, target, when) = orders[i];
             if !threats.contains(&target) {
                 // The fight is over: back to following the player.
+                // Events stay blocked: a bodyguard never runs from gunfire or the police.
                 orders.remove(i);
-                block(guard, false);
                 continue;
             }
             let fighting = yes(
@@ -1010,6 +1014,272 @@ fn defend_tick(image: usize) {
     allies.append(&mut kept);
     *kept = allies;
 }
+
+// ---------------------------------------------------------------------------
+// Bodyguard at the wheel
+// ---------------------------------------------------------------------------
+
+/// A bodyguard driving the player's vehicle while the player rides as a passenger: the
+/// guard, the vehicle, and for aircraft the climb (`Flight`).
+struct Chauffeur {
+    guard: [u64; 2],
+    car: [u64; 2],
+    flight: Option<Flight>,
+}
+
+/// An aircraft a bodyguard flies on the game's own autopilot (`TASK_HELI_MISSION` /
+/// `TASK_PLANE_MISSION`): to the map marker if there is one, else a long way ahead, a new
+/// point picked as each is reached. Only if the game will not fly it (it has hardly moved
+/// after 6 s) is it pushed along instead, gently, climbing to 150 m above where it started
+/// and then cruising. Nothing holds it up once its engine is dead: it falls.
+struct Flight {
+    heli: bool,
+    /// Where it was when the bodyguard took over, and when.
+    start: [f32; 3],
+    since: Instant,
+    /// Where the autopilot is taking it.
+    dest: [f32; 3],
+    /// The autopilot did not fly it: pushed along instead.
+    push: bool,
+    /// Heading in degrees for the pushed cruise.
+    heading: f32,
+}
+
+/// The vehicle's engine health (this game's 0..1); 1 when it cannot be read.
+fn engine_health(image: usize, car: [u64; 2]) -> f32 {
+    use crate::natives::{call, is_bound};
+    if !is_bound("GET_VEHICLE_ENGINE_HEALTH") {
+        return 1.0;
+    }
+    call(image, "GET_VEHICLE_ENGINE_HEALTH", &mut [car[0], car[1]], 1)
+        .map_or(1.0, |r| f32::from_bits(r[0] as u32))
+}
+
+/// Where an aircraft should head: the map marker, else 2.5 km on along `heading_deg`,
+/// at `height` metres above `from`.
+fn flight_dest(image: usize, from: [f32; 3], heading_deg: f32, height: f32) -> [f32; 3] {
+    if let Some(w) = waypoint_coords(image) {
+        return [w[0], w[1], from[2].max(w[2]) + height];
+    }
+    let r = heading_deg.to_radians();
+    [from[0] - r.sin() * 2500.0, from[1] + r.cos() * 2500.0, from[2] + height]
+}
+
+/// Gives the bodyguard at the controls the game's autopilot to `dest`.
+fn autopilot(image: usize, pilot: [u64; 2], craft: [u64; 2], heli: bool, dest: [f32; 3]) -> bool {
+    use crate::natives::{call_guarded, is_bound};
+    let f = |v: f32| u64::from(v.to_bits());
+    let xy = crate::scriptvm::pack_xy(dest[0], dest[1]);
+    // pilot, aircraft, no target vehicle, no target ped, the place, 4 (go to), then the
+    // mission's speeds and heights; spare zero slots after.
+    let mut args: [u64; 24] = [0; 24];
+    let head = [pilot[0], pilot[1], craft[0], craft[1], 0, 0, 0, 0, xy, f(dest[2]), 4];
+    args[..head.len()].copy_from_slice(&head);
+    let (name, tail): (&str, [u64; 6]) = if heli {
+        // speed 40 m/s, 30 m radius, any heading, 400 m ceiling, 60 m floor, no slow-down.
+        ("TASK_HELI_MISSION", [f(40.0), f(30.0), f(-1.0), 400, 60, f(-1.0)])
+    } else {
+        // speed 70, 50 m radius, any heading, 1000 m ceiling, 150 m floor.
+        ("TASK_PLANE_MISSION", [f(70.0), f(50.0), f(-1.0), 1000, f(150.0), 0])
+    };
+    args[head.len()..head.len() + tail.len()].copy_from_slice(&tail);
+    is_bound(name) && call_guarded(image, name, &mut args, 0).is_ok_and(|r| r.is_some())
+}
+
+/// One frame of a bodyguard's flight (see `Flight`).
+fn fly(image: usize, pilot: [u64; 2], car: [u64; 2], f: &mut Flight) {
+    use crate::natives::{call, is_bound};
+    // A dead engine is never held up.
+    if engine_health(image, car) <= 0.05 {
+        return;
+    }
+    let Some(p) = entity_coords_native(image, car) else {
+        return;
+    };
+    if !f.push {
+        static CHECK: Mutex<Option<Instant>> = Mutex::new(None);
+        {
+            let mut last = CHECK.lock().unwrap_or_else(|e| e.into_inner());
+            if last.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
+                return;
+            }
+            *last = Some(Instant::now());
+        }
+        let moved = ((p[0] - f.start[0]).powi(2) + (p[1] - f.start[1]).powi(2) + (p[2] - f.start[2]).powi(2)).sqrt();
+        if f.since.elapsed() > Duration::from_secs(6) && moved < 15.0 {
+            f.push = true;
+            f.heading = forward_2d(image, car).map_or(0.0, |d| (-d[0]).atan2(d[1]).to_degrees());
+            crate::scan::log("chauffeur: the autopilot did not fly it; pushing it along instead");
+            return;
+        }
+        // A new point once near this one (or when the map marker moves).
+        let near = ((p[0] - f.dest[0]).powi(2) + (p[1] - f.dest[1]).powi(2)).sqrt() < 300.0;
+        let marker = waypoint_coords(image)
+            .is_some_and(|w| ((w[0] - f.dest[0]).powi(2) + (w[1] - f.dest[1]).powi(2)).sqrt() > 50.0);
+        if near || marker {
+            let heading = forward_2d(image, car).map_or(0.0, |d| (-d[0]).atan2(d[1]).to_degrees());
+            let turn = if near && !marker { 45.0 } else { 0.0 };
+            f.dest = flight_dest(image, p, heading + turn, if f.heli { 120.0 } else { 250.0 });
+            autopilot(image, pilot, car, f.heli, f.dest);
+        }
+        return;
+    }
+    // Pushed along: up to 150 m above the start, then level, a plane circling slowly.
+    let climb = if p[2] < f.start[2] + 150.0 { 8.0 } else { 0.0 };
+    let vel = if f.heli {
+        let d = forward_2d(image, car).unwrap_or([0.0, 1.0]);
+        [d[0] * 20.0, d[1] * 20.0, climb]
+    } else {
+        f.heading += 0.05;
+        if is_bound("SET_ENTITY_HEADING") {
+            call(image, "SET_ENTITY_HEADING", &mut [car[0], car[1], f.heading.to_bits() as u64], 0);
+        }
+        let r = f.heading.to_radians();
+        [-r.sin() * 50.0, r.cos() * 50.0, climb]
+    };
+    crate::pedpool::set_velocity(image, car, vel);
+}
+
+static CHAUFFEUR: Mutex<Option<Chauffeur>> = Mutex::new(None);
+/// Since when the driver's seat has been empty with the player as a passenger.
+static EMPTY_SEAT_SINCE: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Every script frame: when the player sits in a vehicle but not in the driver's seat, a
+/// bodyguard in that vehicle takes the wheel (moved over if the seat is free for a second)
+/// and drives around; a plane or helicopter they fly on the game's autopilot (to the map
+/// marker if there is one, see `Flight`). Ends when the player takes the wheel or gets out.
+fn chauffeur_tick(image: usize) {
+    use crate::natives::{call, is_bound};
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut slot = CHAUFFEUR.lock().unwrap_or_else(|e| e.into_inner());
+    // Flying is steered every frame; the rest is looked at four times a second.
+    if let Some(ch) = slot.as_mut()
+        && let Some(flight) = ch.flight.as_mut()
+    {
+        fly(image, ch.guard, ch.car, flight);
+    }
+    {
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| t.elapsed() < Duration::from_millis(250)) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
+    let release = |slot: &mut Option<Chauffeur>| {
+        if let Some(ch) = slot.take() {
+            if is_bound("SET_BLOCKING_OF_NON_TEMPORARY_EVENTS") {
+                call(
+                    image,
+                    "SET_BLOCKING_OF_NON_TEMPORARY_EVENTS",
+                    &mut [ch.guard[0], ch.guard[1], 1],
+                    0,
+                );
+            }
+            if is_bound("CLEAR_PED_TASKS") {
+                call(image, "CLEAR_PED_TASKS", &mut [ch.guard[0], ch.guard[1], 1, 0], 0);
+            }
+            crate::scan::log("chauffeur: bodyguard off the wheel");
+        }
+    };
+    let (Some(me), Some(car)) = (player_ped_ref(image), player_vehicle_guid(image)) else {
+        release(&mut slot);
+        *EMPTY_SEAT_SINCE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        return;
+    };
+    if !is_bound("GET_PED_IN_VEHICLE_SEAT") {
+        return;
+    }
+    let driver = call(image, "GET_PED_IN_VEHICLE_SEAT", &mut [car[0], car[1], u64::MAX >> 32, 0], 2)
+        .map(|r| [r[0], r[1]])
+        .filter(|d| d[0] != 0 || d[1] != 0);
+    if driver == Some(me) {
+        release(&mut slot);
+        *EMPTY_SEAT_SINCE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        return;
+    }
+    let guards: Vec<[u64; 2]> = ALLIES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|a| a.0)
+        .collect();
+    let Some(driver) = driver else {
+        // The wheel is free: a bodyguard riding along moves over after a second.
+        release(&mut slot);
+        let mut since = EMPTY_SEAT_SINCE.lock().unwrap_or_else(|e| e.into_inner());
+        let t = *since.get_or_insert_with(Instant::now);
+        if t.elapsed() < Duration::from_secs(1) {
+            return;
+        }
+        *since = None;
+        if let Some(guard) = guards
+            .iter()
+            .copied()
+            .find(|g| crate::pedpool::vehicle_ped_is_using(image, *g) == Some(car))
+        {
+            crate::pedpool::seat_ped_in(image, guard, car, -1);
+            crate::scan::log("chauffeur: bodyguard moved to the driver's seat");
+        }
+        return;
+    };
+    *EMPTY_SEAT_SINCE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    if !guards.contains(&driver) {
+        release(&mut slot);
+        return;
+    }
+    if slot.as_ref().is_some_and(|c| c.guard == driver && c.car == car) {
+        return;
+    }
+    release(&mut slot);
+    let class = crate::pedpool::entity_model_key_ref(image, car)
+        .and_then(crate::vehicles::key)
+        .map(|(c, _)| c.name);
+    let heli = class == Some("Helicopters");
+    let air = heli || class == Some("Planes");
+    if is_bound("SET_BLOCKING_OF_NON_TEMPORARY_EVENTS") {
+        call(image, "SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", &mut [driver[0], driver[1], 1], 0);
+    }
+    if is_bound("SET_PED_KEEP_TASK") {
+        call(image, "SET_PED_KEEP_TASK", &mut [driver[0], driver[1], 1], 0);
+    }
+    if is_bound("SET_VEHICLE_ENGINE_ON") {
+        call(image, "SET_VEHICLE_ENGINE_ON", &mut [car[0], car[1], 1, 1, 0], 0);
+    }
+    let flight = if air {
+        let start = entity_coords_native(image, car).unwrap_or([0.0; 3]);
+        let heading = forward_2d(image, car).map_or(0.0, |d| (-d[0]).atan2(d[1]).to_degrees());
+        let dest = flight_dest(image, start, heading, if heli { 120.0 } else { 250.0 });
+        let ok = autopilot(image, driver, car, heli, dest);
+        crate::scan::log(&format!(
+            "chauffeur: bodyguard flies the {} on autopilot (task given: {ok})",
+            if heli { "helicopter" } else { "plane" }
+        ));
+        notify(if waypoint_coords(image).is_some() {
+            "bodyguard: flying you to your marker".to_owned()
+        } else {
+            "bodyguard: flying you around".to_owned()
+        });
+        Some(Flight { heli, start, since: Instant::now(), dest, push: !ok, heading })
+    } else {
+        if is_bound("SET_DRIVER_ABILITY") {
+            call(image, "SET_DRIVER_ABILITY", &mut [driver[0], driver[1], 1.0f32.to_bits() as u64], 0);
+        }
+        // 786603: the game's normal careful driving (stops at lights, goes round cars).
+        let ok = is_bound("TASK_VEHICLE_DRIVE_WANDER")
+            && call(
+                image,
+                "TASK_VEHICLE_DRIVE_WANDER",
+                &mut [driver[0], driver[1], car[0], car[1], 25.0f32.to_bits() as u64, 786_603, 0],
+                0,
+            )
+            .is_some();
+        crate::scan::log(&format!("chauffeur: bodyguard drives (task given: {ok})"));
+        notify("bodyguard: driving you around".to_owned());
+        None
+    };
+    *slot = Some(Chauffeur { guard: driver, car, flight });
+}
+
 /// One explosion at `at`, with the Mayhem page's explosion type and power.
 pub(crate) fn boom_at(image: usize, at: [f32; 3]) {
     let mut args = [
@@ -1161,11 +1431,17 @@ pub fn script_thread_tick(image: usize) {
     gang_tick(image);
     fight_tick(image);
     defend_tick(image);
+    chauffeur_tick(image);
+    switch_seat_tick(image);
     crate::gadgets::physgun_tick(image);
     crate::gadgets::headpop_tick(image);
     crate::gadgets::supes_tick(image);
     crate::gadgets::skydive_tick(image);
     crate::gadgets::sky_jet_tick(image);
+    crate::gadgets::crusher_tick(image);
+    crate::gadgets::freeze_time_tick(image);
+    crate::esp::script_thread_tick(image);
+    crate::gadgets::floor_tick(image);
     crate::gadgets::world_tick(image);
     crate::gadgets::gauntlet_tick(image);
     return_hidden_hitters(image);
@@ -2669,4 +2945,39 @@ fn boom_power() -> f32 {
         Some("10x") => 10.0,
         _ => 1.0,
     }
+}
+
+/// Vehicles > Switch seats: moves the player to the next free seat of the vehicle they are
+/// in (driver, then passengers, round again). With a bodyguard riding along, leaving the
+/// wheel hands it to them (`chauffeur_tick`).
+fn switch_seat_tick(image: usize) {
+    use crate::natives::{call, is_bound};
+    if !menu::global().take_action("vehicle.switchseat") {
+        return;
+    }
+    let (Some(me), Some(car)) = (player_ped_ref(image), player_vehicle_guid(image)) else {
+        notify("switch seats: get in a vehicle first".to_owned());
+        return;
+    };
+    if !is_bound("GET_PED_IN_VEHICLE_SEAT") {
+        return;
+    }
+    let who = |seat: i32| {
+        call(image, "GET_PED_IN_VEHICLE_SEAT", &mut [car[0], car[1], seat as u32 as u64, 0], 2)
+            .map(|r| [r[0], r[1]])
+            .filter(|p| p[0] != 0 || p[1] != 0)
+    };
+    // Seats -1 (driver) to 6, as 0..8.
+    let mine = (-1..=6).find(|s| who(*s) == Some(me)).unwrap_or(-1);
+    let next = (1..8)
+        .map(|k| ((mine + 1 + k) % 8) - 1)
+        .find(|s| crate::pedpool::is_vehicle_seat_free(image, car, *s));
+    let Some(seat) = next else {
+        notify("switch seats: no free seat".to_owned());
+        return;
+    };
+    crate::pedpool::seat_ped_in(image, me, car, seat);
+    let name = if seat == -1 { "the driver's seat".to_owned() } else { format!("seat {}", seat + 2) };
+    crate::scan::log(&format!("switch seats: {mine} -> {seat}"));
+    notify(format!("switch seats: {name}"));
 }

@@ -411,7 +411,7 @@ mod tests {
         let has = |page: &str, row: Entry| menu.pages.iter().find(|p| p.name == page).is_some_and(|p| p.entries.contains(&row));
         assert!(has("Player", Entry::Toggle("tricks.superjump")));
         assert!(has("Teleport", Entry::Action("tricks.rewind")));
-        assert!(has("Weapons", Entry::Toggle("tricks.bullettime")));
+        assert!(has("Time", Entry::Toggle("tricks.bullettime")));
         assert!(has("Vehicles", Entry::Toggle("tricks.cruise")));
     }
 }

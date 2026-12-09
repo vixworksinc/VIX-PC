@@ -81,6 +81,7 @@ const ACTIONS: &[(&str, &[&str])] = &[
     ("more.veh.wash", &["SET_VEHICLE_DIRT_LEVEL"]),
     ("more.veh.engine.on", &["SET_VEHICLE_ENGINE_ON"]),
     ("more.veh.engine.off", &["SET_VEHICLE_ENGINE_ON"]),
+    ("more.veh.engine.kill", &["SET_VEHICLE_ENGINE_HEALTH", "SET_VEHICLE_ENGINE_ON"]),
     ("more.veh.doors.open", &["SET_VEHICLE_DOOR_OPEN"]),
     ("more.veh.locks.apply", &["SET_VEHICLE_DOORS_LOCKED"]),
     ("more.veh.lights.apply", &["SET_VEHICLE_LIGHTS"]),
@@ -184,6 +185,7 @@ pub fn install(menu: &mut menu::Menu) {
         Entry::Action("more.veh.wash"),
         Entry::Action("more.veh.engine.on"),
         Entry::Action("more.veh.engine.off"),
+        Entry::Action("more.veh.engine.kill"),
         Entry::Toggle("more.handbrake"),
         Entry::Action("more.veh.doors.open"),
         Entry::Choice("more.veh.locks"),
@@ -336,6 +338,7 @@ pub(crate) fn label(name: &str) -> Option<&'static str> {
         "more.veh.wash" => "Wash vehicle",
         "more.veh.engine.on" => "Engine on",
         "more.veh.engine.off" => "Engine off",
+        "more.veh.engine.kill" => "Destroy my engine",
         "more.handbrake" => "Hold handbrake",
         "more.veh.doors.open" => "Open all doors",
         "more.veh.locks" => "Door locks",
@@ -752,6 +755,14 @@ fn run(image: usize, state: &mut State, name: &'static str) -> String {
             let on = name == "more.veh.engine.on";
             call(image, "SET_VEHICLE_ENGINE_ON", &mut [c[0], c[1], flag(on), 1, 0], 0).is_some()
         }
+        "more.veh.engine.kill" => {
+            // Engine health to 0 (this game's healths are 0..1): dead and smoking, but not
+            // on fire, so a plane glides down and a helicopter loses power and spins.
+            // Engine off with no restart; Fix vehicle brings it back.
+            let Some(c) = car else { return format!("{title}: get in a vehicle first") };
+            call(image, "SET_VEHICLE_ENGINE_HEALTH", &mut [c[0], c[1], float(0.0)], 0);
+            call(image, "SET_VEHICLE_ENGINE_ON", &mut [c[0], c[1], 0, 1, 1], 0).is_some()
+        }
         "more.veh.doors.open" => {
             let Some(c) = car else { return format!("{title}: get in a vehicle first") };
             (0..6).all(|door| call(image, "SET_VEHICLE_DOOR_OPEN", &mut [c[0], c[1], door, 0, 1], 0).is_some())
@@ -937,13 +948,13 @@ mod placed {
         assert!(has("Player", Entry::Toggle("more.policeignore")));
         assert!(has("Vehicles", Entry::Action("more.veh.wash")));
         assert!(has("World", Entry::Toggle("more.nocops")));
-        assert!(has("Weather", Entry::Action("more.time.plus")));
+        assert!(has("Time", Entry::Action("more.time.plus")));
         assert!(has("Player", Entry::Action("more.vitals")));
         assert!(has("Teleport", Entry::Action("more.tp.waypoint.off")));
         assert!(has("Player", Entry::Action("more.maxwanted.apply")));
         assert!(has("Vehicles", Entry::Toggle("more.veh.autorepair")));
         assert!(has("Vehicles", Entry::Action("more.veh.doors.close")));
-        assert!(has("Weather", Entry::Action("more.time.minus")));
+        assert!(has("Time", Entry::Action("more.time.minus")));
         assert!(has("World", Entry::Toggle("more.noboats")));
         assert!(!menu.pages.iter().any(|p| p.name == "Extra Tools"));
     }

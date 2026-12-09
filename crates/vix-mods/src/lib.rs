@@ -29,6 +29,7 @@ pub mod crashlog;
 pub mod dump;
 #[allow(unused, function_casts_as_integer)] // upstream's code, kept as it is
 pub mod emotes;
+pub mod esp;
 #[allow(unused, function_casts_as_integer)] // upstream's code, kept as it is
 pub mod extras;
 pub mod gadgets;

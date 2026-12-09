@@ -15,6 +15,11 @@ echo  ==== VIX-PC setup ====
 echo  Each step asks first. Press Y for yes, N for no.
 echo.
 
+rem The prebuilt download (prebuilt.txt beside this file): larp.exe is already built, so steps 1 and 2 are skipped.
+if exist "prebuilt.txt" if exist "target\release\larp.exe" (
+  echo  [1/4] [2/4] Prebuilt download: nothing to install or build.
+  goto frame_gen
+)
 rem ---- 1. Build tools ----
 if exist "%USERPROFILE%\.cargo\bin\cargo.exe" set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 set "NEED_RUST="
@@ -54,6 +59,7 @@ cargo build --locked --release -p larp
 if errorlevel 1 (echo  The build failed: the first error above says why. & goto fail)
 echo  [2/4] Built.
 
+:frame_gen
 rem ---- 3. Frame generation ----
 echo.
 echo  [3/4] Frame generation (AMD FSR, works on any card): makes a picture between each two of the game's,

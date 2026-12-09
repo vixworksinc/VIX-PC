@@ -78,7 +78,7 @@ fn forward_from(pitch: f32, yaw: f32) -> [f32; 3] {
 
 /// Where the camera looks (the crosshair), as a unit vector. The rotation's units are
 /// decided once, from the direction the camera looks at the player in third person.
-fn aim_dir(image: usize, cam: [f32; 3]) -> Option<[f32; 3]> {
+pub(crate) fn aim_dir(image: usize, cam: [f32; 3]) -> Option<[f32; 3]> {
     let rot = camera_rot(image)?;
     let mut known = ROT_DEGREES.lock().unwrap_or_else(|e| e.into_inner());
     if known.is_none() {
@@ -526,8 +526,19 @@ pub fn install(menu: &mut menu::Menu) {
         page.entries.push(Entry::Toggle("skydive.nolimit"));
         page.entries.push(Entry::Action("skyjet.spawn"));
         page.entries.push(Entry::Action("skyjet.drop"));
+        page.entries.push(Entry::Action("skyjet.save"));
+        page.entries.push(Entry::Action("skyjet.reset"));
+        page.entries.push(Entry::Action("crusher.spawn"));
+        page.entries.push(Entry::Toggle("crusher.on"));
+        page.entries.push(Entry::Action("vehicle.switchseat"));
+        page.entries.push(Entry::Toggle("aimbot.on"));
+        page.entries.push(Entry::Choice("aimbot.cone"));
+        page.entries.push(Entry::Toggle("esp.on"));
+        page.entries.push(Entry::Choice("esp.range"));
     }
     menu.set_options("fun4.gravity", GRAVITY);
+    menu.set_options("aimbot.cone", crate::esp::AIM_CONE);
+    menu.set_options("esp.range", crate::esp::ESP_RANGE);
     menu.set_options("fun4.carpower", CAR_POWER);
     menu.set_options("fun4.rain", RAIN);
     menu.set_options("fun4.wind", WIND);
@@ -547,6 +558,7 @@ pub fn install(menu: &mut menu::Menu) {
             Entry::Choice("world.impacts"),
             Entry::Toggle("world.farlights"),
             Entry::Choice("world.daylength"),
+            Entry::Toggle("freeze.time"),
             Entry::Action("fun4.float"),
             Entry::Action("fun4.ground"),
             Entry::Choice("fun4.carpower"),
@@ -739,7 +751,7 @@ fn log_and_say(line: &str) {
 /// Where `ped`'s head is: the bone named SKEL_Head (its index by name, the name as a C
 /// string, then its place; both guarded), else 0.65 m above the body's position. A bone
 /// place more than 1.5 m from the body is taken as wrong.
-fn head_of(image: usize, ped: [u64; 2], center: [f32; 3]) -> [f32; 3] {
+pub(crate) fn head_of(image: usize, ped: [u64; 2], center: [f32; 3]) -> [f32; 3] {
     use crate::natives::call_guarded;
     let by_bone = (|| {
         if !is_bound("GET_ENTITY_BONE_INDEX_BY_NAME")
@@ -1871,6 +1883,55 @@ enum SkyJet {
 
 static SKY_JET: Mutex<Option<SkyJet>> = Mutex::new(None);
 
+/// The plane saved by "Save this plane" (`sky-plane.txt` in the menu's folder).
+fn sky_plane_path() -> std::path::PathBuf {
+    menu::root_dir().join("sky-plane.txt")
+}
+
+/// The sky jet's model: the saved plane if there is one, else the Jet 2.
+fn sky_jet_key() -> u64 {
+    std::fs::read_to_string(sky_plane_path())
+        .ok()
+        .and_then(|s| {
+            let word = s.split_whitespace().next()?.trim_start_matches("0x").trim_start_matches("0X").to_owned();
+            u64::from_str_radix(&word, 16).ok()
+        })
+        .filter(|k| *k != 0)
+        .unwrap_or(SKY_JET_KEY)
+}
+
+/// A vehicle model's name from the spawner's list, or its key.
+fn plane_name(key: u64) -> String {
+    crate::vehicles::key(key).map_or_else(|| format!("{key:#018X}"), |(_, v)| v.name.to_owned())
+}
+
+/// Saves the plane the player is in or standing in/next to (the nearest plane within
+/// 150 m, else the nearest vehicle of any kind) as the sky jet's model. Every vehicle and
+/// prop model around is written to the log, so a plane that is part of the map (not a
+/// vehicle) can be told apart.
+fn save_sky_plane(image: usize) -> String {
+    let near = crate::pedpool::nearby_vehicle_models(image, 150.0);
+    for (d, key) in &near {
+        let class = crate::vehicles::key(*key).map_or("?", |(c, _)| c.name);
+        crate::scan::log(&format!(
+            "sky jet: nearby vehicle {} ({class}) {key:#018X} at {d:.0} m",
+            plane_name(*key)
+        ));
+    }
+    crate::scan::log(&format!("sky jet: props around: {}", crate::pedpool::prop_model_list(image)));
+    let pick = near
+        .iter()
+        .find(|(_, k)| crate::vehicles::key(*k).is_some_and(|(c, _)| c.name == "Planes"))
+        .or_else(|| near.first());
+    let Some((d, key)) = pick else {
+        return "no vehicle within 150 m: this plane may be part of the map".to_owned();
+    };
+    if std::fs::write(sky_plane_path(), format!("{key:#018X} {}\n", plane_name(*key))).is_err() {
+        return "could not write the save file".to_owned();
+    }
+    format!("saved {} ({d:.0} m away) as the sky jet", plane_name(*key))
+}
+
 fn freeze(image: usize, e: [u64; 2], on: bool) {
     if is_bound("FREEZE_ENTITY_POSITION") {
         call(image, "FREEZE_ENTITY_POSITION", &mut [e[0], e[1], u64::from(on)], 0);
@@ -1882,14 +1943,25 @@ fn freeze(image: usize, e: [u64; 2], on: bool) {
 /// player on top of it; Drop unfreezes it so it falls. The player can take no damage from
 /// then until back on the ground below.
 pub(crate) fn sky_jet_tick(image: usize) {
-    let (spawn, unfreeze, height) = {
+    let (spawn, unfreeze, height, save, reset) = {
         let mut m = menu::global();
         (
             m.take_action("skyjet.spawn"),
             m.take_action("skyjet.drop"),
             m.choice("skydive.height"),
+            m.take_action("skyjet.save"),
+            m.take_action("skyjet.reset"),
         )
     };
+    if save {
+        let line = save_sky_plane(image);
+        crate::scan::log(&format!("sky jet: {line}"));
+        notify(format!("sky jet: {line}"));
+    }
+    if reset {
+        let _ = std::fs::remove_file(sky_plane_path());
+        notify("sky jet: back to the Jet 2".to_owned());
+    }
     let Some(me) = player_ped_ref(image) else { return };
     let mut slot = SKY_JET.lock().unwrap_or_else(|e| e.into_inner());
     if spawn {
@@ -1908,11 +1980,12 @@ pub(crate) fn sky_jet_tick(image: usize) {
         // An earlier one is let go of (it stays where it is).
         let Some((ahead, heading)) = crate::pedpool::player_spawn_pose(image, 30.0) else { return };
         let before = crate::scriptvm::last_vehicle_spawn();
+        let key = sky_jet_key();
         let msg = crate::scriptvm::start_spawn(
             image,
             crate::scriptvm::SpawnKind::Vehicle { auto_enter: false },
-            "Sky jet (Jet 2)".to_owned(),
-            SKY_JET_KEY,
+            format!("Sky jet ({})", plane_name(key)),
+            key,
             ahead,
             heading,
         );
@@ -1977,5 +2050,380 @@ pub(crate) fn sky_jet_tick(image: usize) {
                 *grounded = None;
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Car crusher: two super cars, each with a driver, slam into whoever you shoot
+// ---------------------------------------------------------------------------
+
+/// The crusher's cars: being made one by one (car, its driver, car, its driver), or
+/// parked and ready.
+enum Crusher {
+    Making {
+        cars: Vec<[u64; 2]>,
+        drivers: Vec<[u64; 2]>,
+        /// The last vehicle and ped spawns seen before the one now on its way.
+        before_car: Option<[u64; 2]>,
+        before_ped: Option<[u64; 2]>,
+        started: bool,
+        since: Instant,
+    },
+    Ready { cars: [[u64; 2]; 2] },
+}
+
+static CRUSHER: Mutex<Option<Crusher>> = Mutex::new(None);
+/// Cars being slammed: (car, velocity, until when it is pushed).
+static SLAMS: Mutex<Vec<([u64; 2], [f32; 3], Instant)>> = Mutex::new(Vec::new());
+
+/// Two different super cars from the spawner's list, picked by the clock.
+fn crusher_models() -> [u64; 2] {
+    let keys: Vec<u64> = crate::vehicles::class_named("Super")
+        .map(|c| c.models.iter().filter_map(|m| m.key).collect())
+        .unwrap_or_default();
+    if keys.len() < 2 {
+        return [0x9132_B1FA_6B15_6C7C, 0x53A3_F4AE_497E_0C3B];
+    }
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos() as usize);
+    let a = seed % keys.len();
+    let b = (a + 1 + (seed >> 8) % (keys.len() - 1)) % keys.len();
+    [keys[a], keys[b]]
+}
+
+fn heading_deg(d: [f32; 2]) -> f32 {
+    (-d[0]).atan2(d[1]).to_degrees()
+}
+
+/// Every script frame: "Spawn crusher cars" makes two super cars with a driver in each,
+/// parked in front of the player; once they are ready, shooting a person (with "Crush who I
+/// shoot" on) or pressing J while aiming at one puts the cars 14 m either side of them and
+/// drives both into them at 35 m/s. The cars stay for the next one.
+pub(crate) fn crusher_tick(image: usize) {
+    use crate::natives::call;
+    let (spawn, on) = {
+        let mut m = menu::global();
+        (m.take_action("crusher.spawn"), m.toggle("crusher.on"))
+    };
+    // Pushes still going.
+    {
+        let mut slams = SLAMS.lock().unwrap_or_else(|e| e.into_inner());
+        slams.retain(|(car, v, until)| {
+            crate::pedpool::set_velocity(image, *car, *v);
+            Instant::now() < *until
+        });
+    }
+    let mut slot = CRUSHER.lock().unwrap_or_else(|e| e.into_inner());
+    if spawn {
+        if matches!(*slot, Some(Crusher::Making { .. })) {
+            notify("crusher: already being made".to_owned());
+        } else if crate::scriptvm::spawn_busy() {
+            notify("crusher: the spawner is busy, try again in a moment".to_owned());
+        } else {
+            *slot = Some(Crusher::Making {
+                cars: Vec::new(),
+                drivers: Vec::new(),
+                before_car: None,
+                before_ped: None,
+                started: false,
+                since: Instant::now(),
+            });
+            notify("crusher: making two super cars with drivers".to_owned());
+        }
+    }
+    match slot.as_mut() {
+        None => {}
+        Some(Crusher::Making { cars, drivers, before_car, before_ped, started, since }) => {
+            if since.elapsed() > Duration::from_secs(60) {
+                notify("crusher: the game would not make the cars".to_owned());
+                *slot = None;
+                return;
+            }
+            if crate::scriptvm::spawn_busy() {
+                return;
+            }
+            let want_car = cars.len() == drivers.len();
+            if *started {
+                // Waiting for the one on its way.
+                if want_car {
+                    let now = crate::scriptvm::last_vehicle_spawn();
+                    if now.is_none() || now == *before_car {
+                        return;
+                    }
+                    cars.push(now.unwrap_or_default());
+                } else {
+                    let now = crate::scriptvm::last_ped_spawn();
+                    if now.is_none() || now == *before_ped {
+                        return;
+                    }
+                    let driver = now.unwrap_or_default();
+                    let car = cars[cars.len() - 1];
+                    crate::pedpool::seat_ped_in(image, driver, car, -1);
+                    // Sits still at the wheel: no fleeing off when the shooting starts.
+                    if is_bound("SET_BLOCKING_OF_NON_TEMPORARY_EVENTS") {
+                        call(image, "SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", &mut [driver[0], driver[1], 1], 0);
+                    }
+                    drivers.push(driver);
+                }
+                *started = false;
+                if cars.len() == 2 && drivers.len() == 2 {
+                    let ready = [cars[0], cars[1]];
+                    crate::scan::log("crusher: both cars ready");
+                    notify("crusher: ready. Shoot someone (or aim and press J)".to_owned());
+                    *slot = Some(Crusher::Ready { cars: ready });
+                }
+                return;
+            }
+            let want_car = cars.len() == drivers.len();
+            let Some((at, heading)) =
+                crate::pedpool::player_spawn_pose(image, if cars.is_empty() { 8.0 } else { 14.0 })
+            else {
+                return;
+            };
+            let line = if want_car {
+                *before_car = crate::scriptvm::last_vehicle_spawn();
+                let key = crusher_models()[cars.len() % 2];
+                crate::scriptvm::start_spawn(
+                    image,
+                    crate::scriptvm::SpawnKind::Vehicle { auto_enter: false },
+                    "Crusher car".to_owned(),
+                    key,
+                    at,
+                    heading,
+                )
+            } else {
+                *before_ped = crate::scriptvm::last_ped_spawn();
+                let named = crate::ped_models::NAMED;
+                let pick = &named[(since.elapsed().as_nanos() as usize).wrapping_mul(2_654_435_761) % named.len()];
+                crate::scriptvm::start_spawn(
+                    image,
+                    crate::scriptvm::SpawnKind::Ped,
+                    format!("crusher driver {}", pick.label),
+                    pick.key,
+                    at,
+                    heading,
+                )
+            };
+            crate::scan::log(&format!("crusher: {line}"));
+            *started = true;
+        }
+        Some(Crusher::Ready { cars }) => {
+            let cars = *cars;
+            if cars.iter().any(|c| entity_coords_native(image, *c).is_none()) {
+                notify("crusher: a car is gone, spawn them again".to_owned());
+                *slot = None;
+                return;
+            }
+            let Some(me) = player_ped_ref(image) else { return };
+            let shot = on
+                && is_bound("IS_PED_SHOOTING")
+                && call(image, "IS_PED_SHOOTING", &mut [me[0], me[1]], 1).is_some_and(|r| r[0] & 0xFF != 0);
+            let pressed = {
+                static WAS: AtomicBool = AtomicBool::new(false);
+                let down = key_down(0x4A);
+                !WAS.swap(down, Ordering::Relaxed) && down
+            };
+            if !(shot || pressed) {
+                return;
+            }
+            static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+            {
+                let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+                if last.is_some_and(|t| t.elapsed() < Duration::from_millis(1500)) {
+                    return;
+                }
+                *last = Some(Instant::now());
+            }
+            let Some(cam) = camera_pos(image) else { return };
+            let Some(dir) = aim_dir(image, cam) else { return };
+            let Some(target) = head_under_crosshair(image, cam, dir, 1.5) else {
+                if pressed {
+                    notify("crusher: aim at someone first".to_owned());
+                }
+                return;
+            };
+            let Some(t) = entity_coords_native(image, target) else { return };
+            // Across the line of fire, so the cars meet in front of the player.
+            let flat = (dir[0] * dir[0] + dir[1] * dir[1]).sqrt().max(0.01);
+            let side = [-dir[1] / flat, dir[0] / flat];
+            if is_bound("TASK_PAUSE") {
+                call(image, "TASK_PAUSE", &mut [target[0], target[1], 3000], 0);
+            }
+            let mut slams = SLAMS.lock().unwrap_or_else(|e| e.into_inner());
+            for (i, car) in cars.iter().enumerate() {
+                let s = if i == 0 { 1.0 } else { -1.0 };
+                let from = [t[0] + side[0] * 14.0 * s, t[1] + side[1] * 14.0 * s, t[2] + 0.2];
+                let toward = [-side[0] * s, -side[1] * s];
+                crate::pedpool::warp_entity_ref_no_offset(image, *car, from);
+                if is_bound("SET_ENTITY_HEADING") {
+                    call(image, "SET_ENTITY_HEADING", &mut [car[0], car[1], heading_deg(toward).to_bits() as u64], 0);
+                }
+                let v = [toward[0] * 35.0, toward[1] * 35.0, 0.0];
+                crate::pedpool::set_velocity(image, *car, v);
+                slams.push((*car, v, Instant::now() + Duration::from_millis(350)));
+            }
+            crate::scan::log("crusher: slam!");
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Freeze time: everyone and everything around stops, the player still moves
+// ---------------------------------------------------------------------------
+
+/// What Freeze time stopped: (reference, is a person).
+static TIME_FROZEN: Mutex<Vec<([u64; 2], bool)>> = Mutex::new(Vec::new());
+static CLOCK_PAUSED: AtomicBool = AtomicBool::new(false);
+
+/// Twice a second: while "Freeze time" is on, the clock stops and every person (held in
+/// place, standing still) and vehicle within 120 m is frozen where it is, except the player,
+/// the player's vehicle and whoever rides in it; new ones are caught as the player moves.
+/// Off lets them all go.
+pub(crate) fn freeze_time_tick(image: usize) {
+    use crate::natives::call;
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    {
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| t.elapsed() < Duration::from_millis(500)) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
+    let on = menu::toggle("freeze.time");
+    let mut frozen = TIME_FROZEN.lock().unwrap_or_else(|e| e.into_inner());
+    if !on {
+        if CLOCK_PAUSED.swap(false, Ordering::AcqRel) {
+            for (e, person) in frozen.drain(..) {
+                freeze(image, e, false);
+                if person && is_bound("CLEAR_PED_TASKS") {
+                    call(image, "CLEAR_PED_TASKS", &mut [e[0], e[1], 1, 0], 0);
+                }
+            }
+            if is_bound("PAUSE_CLOCK") {
+                call(image, "PAUSE_CLOCK", &mut [0, 0], 0);
+            }
+            log_and_say("time: running again");
+        }
+        return;
+    }
+    if !CLOCK_PAUSED.swap(true, Ordering::AcqRel) {
+        if is_bound("PAUSE_CLOCK") {
+            call(image, "PAUSE_CLOCK", &mut [1, 0], 0);
+        }
+        log_and_say("time: frozen");
+    }
+    let Some(me) = player_ped_ref(image) else { return };
+    let mine = crate::pedpool::player_vehicle_guid(image);
+    for ped in crate::pedpool::nearby_peds(image, 120.0, 48) {
+        let Some(p) = crate::pedpool::guid_of(image, ped) else { continue };
+        if p == me || frozen.iter().any(|f| f.0 == p) {
+            continue;
+        }
+        if mine.is_some() && crate::pedpool::vehicle_ped_is_using(image, p) == mine {
+            continue;
+        }
+        freeze(image, p, true);
+        if is_bound("TASK_PAUSE") {
+            call(image, "TASK_PAUSE", &mut [p[0], p[1], 0x7FFF_FFFF], 0);
+        }
+        frozen.push((p, true));
+    }
+    for (car, _) in crate::pedpool::nearby_vehicle_targets(image, 120.0, 32) {
+        if frozen.iter().any(|f| f.0 == car) {
+            continue;
+        }
+        freeze(image, car, true);
+        frozen.push((car, false));
+    }
+    // Long walks leave a trail of frozen things behind: the oldest are let go past 400.
+    while frozen.len() > 400 {
+        let (e, person) = frozen.remove(0);
+        freeze(image, e, false);
+        if person && is_bound("CLEAR_PED_TASKS") {
+            call(image, "CLEAR_PED_TASKS", &mut [e[0], e[1], 1, 0], 0);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Floors: never fall through a building's or a plane's interior
+// ---------------------------------------------------------------------------
+
+/// Twice a second while no-clip is off and the player is on foot: collision kept on, the
+/// game told to load collision around the player, and the interior they stand in (if any)
+/// pinned in memory. In an interior whose floor has not loaded yet, a player in the air is
+/// held still (for up to 3 s) until it has, so they land on it instead of falling through.
+pub(crate) fn floor_tick(image: usize) {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    static HELD: Mutex<Option<Instant>> = Mutex::new(None);
+    static PINNED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+    static FLAGGED: AtomicBool = AtomicBool::new(false);
+    // Interiors the player was once held in: never held again there, so a floor that
+    // never reports ready cannot hold them over and over.
+    static HELD_IN: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+    {
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| t.elapsed() < Duration::from_millis(500)) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
+    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(me) = player_ped_ref(image) else { return };
+    let let_go = |held: &mut Option<Instant>| {
+        if held.take().is_some() {
+            freeze(image, me, false);
+        }
+    };
+    if crate::pedpool::noclip_on() || crate::pedpool::player_vehicle_guid(image).is_some() {
+        let_go(&mut held);
+        return;
+    }
+    crate::pedpool::keep_solid(image, me);
+    if !FLAGGED.swap(true, Ordering::Relaxed) && is_bound("SET_ENTITY_LOAD_COLLISION_FLAG") {
+        call(image, "SET_ENTITY_LOAD_COLLISION_FLAG", &mut [me[0], me[1], 1], 0);
+    }
+    let Some(p) = entity_coords_native(image, me) else { return };
+    let at = [crate::scriptvm::pack_xy(p[0], p[1]), u64::from(p[2].to_bits())];
+    if is_bound("REQUEST_COLLISION_AT_COORD") {
+        call(image, "REQUEST_COLLISION_AT_COORD", &mut at.clone(), 0);
+    }
+    let interior = if is_bound("GET_INTERIOR_AT_COORDS") {
+        call(image, "GET_INTERIOR_AT_COORDS", &mut at.clone(), 1).map_or(0, |r| r[0] & 0xFFFF_FFFF)
+    } else {
+        0
+    };
+    if interior == 0 {
+        let_go(&mut held);
+        return;
+    }
+    {
+        let mut pinned = PINNED.lock().unwrap_or_else(|e| e.into_inner());
+        if !pinned.contains(&interior) && is_bound("PIN_INTERIOR_IN_MEMORY") {
+            call(image, "PIN_INTERIOR_IN_MEMORY", &mut [interior], 0);
+            pinned.push(interior);
+            if pinned.len() > 16 {
+                pinned.remove(0);
+            }
+            crate::scan::log(&format!("floors: interior {interior:#x} held in memory"));
+        }
+    }
+    let ready = (!is_bound("IS_INTERIOR_READY")
+        || call(image, "IS_INTERIOR_READY", &mut [interior], 1).is_some_and(|r| r[0] & 0xFF != 0))
+        && (!is_bound("HAS_COLLISION_LOADED_AROUND_ENTITY")
+            || call(image, "HAS_COLLISION_LOADED_AROUND_ENTITY", &mut [me[0], me[1]], 1)
+                .is_some_and(|r| r[0] & 0xFF != 0));
+    let in_air = is_bound("IS_ENTITY_IN_AIR")
+        && call(image, "IS_ENTITY_IN_AIR", &mut [me[0], me[1]], 1).is_some_and(|r| r[0] & 0xFF != 0);
+    match *held {
+        Some(since) if ready || since.elapsed() > Duration::from_secs(3) => let_go(&mut held),
+        None if !ready && in_air && !HELD_IN.lock().unwrap_or_else(|e| e.into_inner()).contains(&interior) => {
+            HELD_IN.lock().unwrap_or_else(|e| e.into_inner()).push(interior);
+            freeze(image, me, true);
+            *held = Some(Instant::now());
+            crate::scan::log("floors: holding you until the interior's floor loads");
+        }
+        _ => {}
     }
 }

@@ -14,12 +14,15 @@ const HOME: &[Entry] = &[
     S("Teleport"),
     S("Vehicles"),
     S("Weapons"),
+    S("NPC Torture"),
+    S("Spawners"),
     S("Infinity Gauntlet"),
     S("World"),
+    S("Time"),
     S("People"),
     S("Wardrobe"),
     S("Emotes"),
-    S("Money"),
+    S("Recovery"),
     S("Menu Settings"),
     A("menu.close"),
 ];
@@ -82,6 +85,8 @@ const TELEPORT: &[Entry] = &[
     T("skydive.nolimit"),
     A("skyjet.spawn"),
     A("skyjet.drop"),
+    A("skyjet.save"),
+    A("skyjet.reset"),
     C("more.tp.step"),
     A("more.tp.up"),
     A("more.tp.down"),
@@ -99,6 +104,7 @@ const TELEPORT: &[Entry] = &[
 const VEHICLES: &[Entry] = &[
     A("vehicle.bring"),
     A("vehicle.enter"),
+    A("vehicle.switchseat"),
     A("vehicle.repair"),
     T("more.veh.autorepair"),
     T("extras.vehicle.invincible"),
@@ -112,10 +118,10 @@ const VEHICLES: &[Entry] = &[
     A("more.veh.stop"),
     T("tricks.cruise"),
     C("tricks.cruise.speed"),
-    T("tricks.stuntslowmo"),
     T("more.handbrake"),
     A("more.veh.engine.on"),
     A("more.veh.engine.off"),
+    A("more.veh.engine.kill"),
     A("more.veh.wash"),
     A("more.veh.doors.open"),
     A("more.veh.doors.close"),
@@ -157,18 +163,6 @@ const VEHICLES: &[Entry] = &[
     R("more.status"),
     R("extras.vehicle.status"),
     R("extras.status"),
-    // Spawning
-    S("Cars"),
-    S("Utility & work"),
-    S("Two wheels & tracks"),
-    S("Air & sea"),
-    S("Emergency & service"),
-    R("vehicle.nearest"),
-    R("vehicle.status"),
-    T("vehicle.spawn.enter"),
-    A("vehicle.spawn.copy"),
-    A("spawner.copy_vehicle"),
-    A("vehicle.refresh"),
 ];
 
 /// The world, and everything that hurts or kills: people, explosions, fire.
@@ -184,15 +178,6 @@ const WORLD: &[Entry] = &[
     C("world.sea"),
     C("world.impacts"),
     T("world.farlights"),
-    C("world.daylength"),
-    // Hurting people
-    C("extras.radius"),
-    A("extras.peds.kill"),
-    A("extras.explode.peds"),
-    A("fun.fire"),
-    A("fun.riot"),
-    A("fun.attackme"),
-    A("extras.gangwar"),
     // Explosions and fire
     C("extras.boom.type"),
     C("extras.boom.power"),
@@ -207,10 +192,6 @@ const WORLD: &[Entry] = &[
     T("fun.fireworks"),
     T("fun.trail"),
     A("more.fires.out"),
-    // Props
-    C("spawner.prop_choice"),
-    A("spawner.spawn_prop"),
-    A("spawner.delete_props"),
     // Screen
     A("more.fx.clear"),
     A("more.shake.stop"),
@@ -225,19 +206,6 @@ const WORLD: &[Entry] = &[
 
 /// Spawning people, and telling the ones around you what to do (nothing lethal: that is World).
 const PEOPLE: &[Entry] = &[
-    C("wardrobe.pedgroup"),
-    C("wardrobe.pedmodel"),
-    A("wardrobe.pedmodel.spawn"),
-    A("extras.model.save"),
-    A("extras.model.spawn"),
-    R("extras.model.saved"),
-    A("spawner.guard"),
-    A("spawner.squad"),
-    A("spawner.clone_player"),
-    A("spawner.copy_ped"),
-    R("spawner.status"),
-    R("wardrobe.status"),
-    // The people around you
     C("extras.radius"),
     A("fun.come"),
     A("extras.peds.bring"),
@@ -248,14 +216,11 @@ const PEOPLE: &[Entry] = &[
     A("fun.jump"),
     A("fun.stare"),
     A("fun.outcars"),
-    A("fun.drunk"),
     A("fun.ghost"),
     A("fun.solid"),
     A("extras.peds.hide"),
     A("extras.peds.show"),
     A("fun.calm"),
-    A("fun4.float"),
-    A("fun4.ground"),
     R("extras.status"),
 ];
 
@@ -266,16 +231,13 @@ const WEAPONS: &[Entry] = &[
     A("weapons.fillclip"),
     T("weapons.infinite.clip"),
     C("extras.bulletpower"),
-    T("tricks.bullettime"),
     T("sticky.grenades"),
-    T("extras.physgun"),
-    T("extras.headpop"),
-    T("extras.headpop.shots"),
-    T("supes.laser"),
-    T("supes.chain"),
-    T("supes.slam"),
-    T("supes.cannon"),
     T("supes.carlauncher"),
+    // Aim
+    T("aimbot.on"),
+    C("aimbot.cone"),
+    T("esp.on"),
+    C("esp.range"),
     // Loadouts
     C("weapons.collection"),
     A("weapons.give.collection"),
@@ -304,16 +266,96 @@ const WEATHER: &[Entry] = &[
     C("fun4.wind"),
     C("world.winddir"),
     T("fun.storm"),
-    // Time of day
+    R("weather.status"),
+    R("more.status"),
+];
+
+/// Everything that hurts the people around you.
+const TORTURE: &[Entry] = &[
+    T("extras.headpop"),
+    T("extras.headpop.shots"),
+    T("supes.laser"),
+    T("supes.chain"),
+    T("supes.slam"),
+    T("supes.cannon"),
+    T("extras.physgun"),
+    A("crusher.spawn"),
+    T("crusher.on"),
+    // Everyone within the radius
+    C("extras.radius"),
+    A("extras.peds.kill"),
+    A("extras.explode.peds"),
+    A("fun.fire"),
+    A("fun.riot"),
+    A("fun.attackme"),
+    A("fun.drunk"),
+    A("fun4.float"),
+    A("fun4.ground"),
+    R("extras.status"),
+];
+
+/// Making people, vehicles and props.
+const SPAWNERS: &[Entry] = &[
+    // People
+    C("wardrobe.pedgroup"),
+    C("wardrobe.pedmodel"),
+    A("wardrobe.pedmodel.spawn"),
+    A("extras.model.save"),
+    A("extras.model.spawn"),
+    R("extras.model.saved"),
+    A("spawner.guard"),
+    A("spawner.squad"),
+    A("extras.gangwar"),
+    A("spawner.clone_player"),
+    A("spawner.copy_ped"),
+    R("spawner.status"),
+    // Vehicles
+    S("Cars"),
+    S("Utility & work"),
+    S("Two wheels & tracks"),
+    S("Air & sea"),
+    S("Emergency & service"),
+    T("vehicle.spawn.enter"),
+    A("vehicle.spawn.copy"),
+    A("spawner.copy_vehicle"),
+    A("vehicle.refresh"),
+    R("vehicle.nearest"),
+    R("vehicle.status"),
+    // Props
+    C("spawner.prop_choice"),
+    A("spawner.spawn_prop"),
+    A("spawner.list_props"),
+    A("spawner.delete_props"),
+    N("props are made from a model already in memory"),
+];
+
+/// The clock and the speed of time.
+const TIME: &[Entry] = &[
+    T("freeze.time"),
     C("weather.time"),
     A("weather.time.set"),
     T("weather.time.hold"),
     A("more.time.plus"),
     A("more.time.minus"),
     T("more.time.pc"),
-    R("weather.status"),
+    C("world.daylength"),
+    T("tricks.bullettime"),
+    T("tricks.stuntslowmo"),
     R("weather.time.status"),
-    R("more.status"),
+];
+
+/// Money, and getting yourself back to full.
+const RECOVERY: &[Entry] = &[
+    R("money.status"),
+    C("money.amount"),
+    A("money.add"),
+    A("money.take"),
+    A("money.set"),
+    A("money.undo"),
+    A("extras.heal"),
+    A("more.vitals"),
+    A("vehicle.repair"),
+    A("extras.wanted.clear"),
 ];
 
 /// Your own looks only; spawning people moved to People.
@@ -343,7 +385,7 @@ const GONE: &[&str] = &[
     "Car Tricks",
     "Mayhem",
     "Chaos",
-    "Spawners",
+    "Money",
     "Self",
     "Missions",
 ];
@@ -356,10 +398,6 @@ const HIDDEN: &[(&str, Entry)] = &[
     (
         "Weather",
         N("the read-back names the weather the game resolved to, not the requested hash"),
-    ),
-    (
-        "Money",
-        N("wallet cash (currency_cash inventory item), read back after each change"),
     ),
     (
         "Emotes",
@@ -378,7 +416,8 @@ pub fn arrange(menu: &mut Menu) {
         .flat_map(|p| p.entries.iter().copied())
         .collect();
     let unknown: Vec<String> = [
-        PLAYER, TELEPORT, VEHICLES, WEAPONS, WORLD, WEATHER, PEOPLE, WARDROBE,
+        PLAYER, TELEPORT, VEHICLES, WEAPONS, WORLD, WEATHER, PEOPLE, WARDROBE, TORTURE,
+        SPAWNERS, TIME, RECOVERY,
     ]
     .iter()
     .flat_map(|rows| rows.iter())
@@ -399,6 +438,10 @@ pub fn arrange(menu: &mut Menu) {
         ("Weather", WEATHER),
         ("People", PEOPLE),
         ("Wardrobe", WARDROBE),
+        ("NPC Torture", TORTURE),
+        ("Spawners", SPAWNERS),
+        ("Time", TIME),
+        ("Recovery", RECOVERY),
     ] {
         set_page(menu, name, rows);
     }
