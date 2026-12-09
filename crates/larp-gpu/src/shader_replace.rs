@@ -164,6 +164,9 @@ struct File {
     wide: Option<Box<File>>,
     /// Sidecar `-Od` build for drivers whose compiler OOMs on the `-O3` binary.
     od: Option<Box<File>>,
+    /// `no-rt/`: the same source compiled with `LARP_NO_RT`, every ray query a miss and no
+    /// structure view, used in place of this one under [`larp_shader::no_rt`].
+    no_rt: Option<Box<File>>,
 }
 
 /// The usable files of the folder, or why the folder was not read.
@@ -215,7 +218,7 @@ fn folder_identity(dir: &Path) -> [u8; 32] {
         hash.update(bytes);
     };
     part(dir.as_os_str().as_encoded_bytes());
-    for sub in ["", "heap-2097152", "nvidia-od", "nvidia-od/heap-2097152"] {
+    for sub in ["", "heap-2097152", "nvidia-od", "nvidia-od/heap-2097152", "no-rt", "no-rt/heap-2097152"] {
         let at = if sub.is_empty() { dir.to_path_buf() } else { dir.join(sub) };
         let Ok(entries) = std::fs::read_dir(&at) else {
             part(format!("{sub}: none").as_bytes());
@@ -259,7 +262,9 @@ struct Interface {
 fn entry(hash: &str, stage: &str) -> Option<&'static File> {
     let stage = STAGES.iter().find(|s| s.0 == stage)?.0;
     let hash = ReplacementHash::parse(hash)?;
-    files().get(&(hash, stage))
+    let file = files().get(&(hash, stage))?;
+    // No DXR tier 1.1: the variant whose rays all miss, when the source traces any.
+    Some(if larp_shader::no_rt() { file.no_rt.as_deref().unwrap_or(file) } else { file })
 }
 
 fn pick_heap_variant(file: &File) -> Option<&File> {
@@ -523,6 +528,18 @@ fn attach_variants(dir: &Path, files: &mut HashMap<(String, &'static str), File>
             .map(Box::new);
             file.od = Some(Box::new(od));
         }
+        if let Some(mut no_rt) = load_variant(&dir.join("no-rt").join(&fname), file, "no-rt", refused) {
+            no_rt.wide = load_variant(&dir.join("no-rt").join("heap-2097152").join(&fname), file, "no-rt wide", refused)
+                .map(Box::new);
+            // It traces nothing: no structure to bind, none from the heap.
+            no_rt.views.clear();
+            no_rt.heap = false;
+            if let Some(wide) = no_rt.wide.as_deref_mut() {
+                wide.views.clear();
+                wide.heap = false;
+            }
+            file.no_rt = Some(Box::new(no_rt));
+        }
     }
 }
 
@@ -736,6 +753,7 @@ fn load(path: &Path) -> Result<((String, &'static str), File), String> {
         interface: None,
         wide: None,
         od: None,
+        no_rt: None,
     };
     Ok(((hash, stage), file))
 }

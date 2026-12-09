@@ -42,6 +42,9 @@ mod menu and keyboard layout.
 **New in this version (8 December 2026):**
 
 - **Prebuilt zip:** play without building anything (see above).
+- **Older cards:** GTX 16-series cards and others without full ray tracing now play in
+  no-RT mode instead of stopping or going black indoors (see
+  [Older cards](#older-cards-gtx-16-series)).
 - **New menu pages:** NPC Torture, Spawners, Time and Recovery, so every row is easier to find.
 - **Aimbot and ESP** (Weapons page): shots snap to the nearest person in your aim cone; ESP
   draws boxes around the people near you (people only, no animals).
@@ -150,9 +153,19 @@ it reaches 100%. Let it finish, and don't start the game twice at once.
 
 ### Play the prebuilt zip
 
-You need: a Windows 10 or 11 PC (64-bit), a DirectX 12 graphics card with ray tracing (NVIDIA
-RTX or AMD Radeon RX 6000 or newer), about 15 GB free, and your own copy of the game (its
-`game_scarlett_master.exe`). Nothing else: no coding, no build tools.
+You need: a Windows 10 or 11 PC (64-bit), a DirectX 12 graphics card (best: NVIDIA RTX or AMD
+Radeon RX 6000 or newer, see [Older cards](#older-cards-gtx-16-series)), about 15 GB free, and
+your own copy of the game (its `game_scarlett_master.exe`). Nothing else: no coding, no build
+tools.
+
+#### Older cards (GTX 16-series)
+
+Cards without full ray tracing, like the **GTX 1660 Super**, run in **no-RT mode**, which turns
+on by itself. Ray-traced shadows and light are left out and the rest of the game draws as
+usual, so the picture is flatter than on an RTX card but indoor places are not black. Cards
+with 6 GB stream lower-detail textures by themselves. Expect 30 fps at best, with upscaling
+from half size (FSR; DLSS needs an RTX card). This mode has not been tried on such a card yet:
+if it crashes, send the newest log from `%LOCALAPPDATA%\VIX-PC\run\logs`.
 
 1. **Download `VIX-PC-prebuilt.zip`** from the
    [latest release](https://github.com/vixworksinc/VIX-PC/releases/latest).

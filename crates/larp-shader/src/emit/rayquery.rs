@@ -79,6 +79,7 @@ impl<'a> Lower<'a> {
                 }
                 Ok(())
             }
+            _ if crate::no_rt() => self.synthetic_miss(inst, b, i, s, site),
             Kind::Query => {
                 let guard = self.guard(b, i)?;
                 let q = self.ray_query(inst, s, site, guard)?;
@@ -93,6 +94,60 @@ impl<'a> Lower<'a> {
             Kind::Candidate => self.ray_candidate(inst, b, i, s, site),
             Kind::Commit => self.ray_commit(inst, b, i, s, site),
             Kind::Committed => self.ray_committed(inst, b, i, s, site),
+        }
+    }
+
+    /// [`crate::no_rt`]: synthetic instruction `s` of a query that misses in every lane,
+    /// with no ray query and no structure (so nothing to bind and no DXR tier 1.1 needed):
+    /// the outputs keep their values at E or are 0, as a miss leaves them, and the
+    /// candidate loop is never entered (its proceed flag is 0).
+    fn synthetic_miss(&mut self, inst: &Inst, b: usize, i: usize, s: Synthetic, site: &sites::Site) -> Result<(), Why> {
+        let zero = self.s.m.i32(0);
+        match s.kind {
+            Kind::Init | Kind::Trace | Kind::Commit => Ok(()),
+            Kind::Query => {
+                let guard = self.guard(b, i)?;
+                let (miss, no_t) = (self.s.m.bool(false), self.s.m.f32(0));
+                for &(reg, meaning) in site.outputs {
+                    let v = self.output(inst, reg, meaning, miss, Some(no_t))?;
+                    self.write_placed(inst, Reg::V(reg), v, guard);
+                }
+                Ok(())
+            }
+            Kind::Proceed => {
+                self.write_placed(inst, s.proceed(), zero, None);
+                Ok(())
+            }
+            Kind::Candidate => {
+                let body = site.body.as_ref().ok_or("a candidate at a site without a body")?;
+                let guard = self.guard(b, i)?;
+                let regs: Vec<Reg> =
+                    body.candidates.iter().map(|&(reg, _)| Reg::V(reg)).chain(s.candidate_fields()).collect();
+                for reg in regs {
+                    self.write_placed(inst, reg, zero, guard);
+                }
+                Ok(())
+            }
+            Kind::Committed => {
+                let guard = self.guard(b, i)?;
+                let mut writes = Vec::new();
+                for &(reg, meaning) in site.outputs {
+                    let v = match meaning {
+                        Meaning::Hit | Meaning::Instance | Meaning::Zero => zero,
+                        Meaning::CommittedTOrEntry | Meaning::HitKind | Meaning::BaryI | Meaning::BaryJ => {
+                            let v = inst.read(Reg::V(reg)).ok_or("an unread output register")?;
+                            self.i32_of(v)?
+                        }
+                        Meaning::T => return Err("an output the committed hit cannot give"),
+                    };
+                    writes.push((Reg::V(reg), v));
+                }
+                writes.extend(s.committed_fields().into_iter().map(|reg| (reg, zero)));
+                for (reg, v) in writes {
+                    self.write_placed(inst, reg, v, guard);
+                }
+                Ok(())
+            }
         }
     }
 

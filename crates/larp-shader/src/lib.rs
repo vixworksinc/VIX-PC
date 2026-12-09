@@ -93,6 +93,26 @@ pub fn sources() -> &'static [&'static str] {
 pub const SWITCHES: &[&str] = &[
     "LARP_LOOP_REPORT",
     "LARP_MESH_EDGE_FLAGS",
+    "LARP_NO_RT",
     "LARP_SHADER_LOOP_LIMIT",
     "LARP_SHADER_OPT",
 ];
+
+/// `LARP_NO_RT=1`: the host has no DXR tier 1.1 (GTX 16-series and the
+/// like). Every ray query is translated as a miss, with no structure bound,
+/// so the programs that trace still run (lit as if nothing were in the way)
+/// in place of being dropped. The host sets it ([`set_no_rt`]) when it makes
+/// its device on such a card, before anything is translated.
+pub fn no_rt() -> bool {
+    NO_RT.load(std::sync::atomic::Ordering::Relaxed)
+        || std::env::var("LARP_NO_RT").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true" | "yes"))
+}
+
+static NO_RT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Turns [`no_rt`] on for this process. The host also puts `LARP_NO_RT=1`
+/// in the environment, so the caches' identities (which hash [`SWITCHES`]
+/// from it) keep these translations apart from full ones.
+pub fn set_no_rt() {
+    NO_RT.store(true, std::sync::atomic::Ordering::Relaxed);
+}

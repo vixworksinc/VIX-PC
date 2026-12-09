@@ -2826,6 +2826,24 @@ fn ray_queries_partial(wine: bool) -> String {
 fn require_ray_queries(device: &ID3D12Device) {
     let tier = raytracing_tier(device);
     let wine = on_wine();
+    // Below DXR tier 1.1 (or LARP_NO_RT=1 on any card): every ray query runs as a miss
+    // (`larp_shader::no_rt`), so the programs that trace run, lit as if nothing were in the
+    // way, in place of being dropped. LARP_NO_RT=0 keeps the checks below.
+    let said = std::env::var("LARP_NO_RT").ok();
+    let kept_off = said.as_deref().is_some_and(|v| matches!(v.trim(), "0" | "off" | "false" | "no"));
+    let below = tier.is_none_or(|t| t < D3D12_RAYTRACING_TIER_1_1.0);
+    if larp_shader::no_rt() || (below && !kept_off) {
+        larp_shader::set_no_rt();
+        // SAFETY: set while the host device is first made, before any translation or cache
+        // identity reads it; the process' other readers of the environment take its lock.
+        unsafe { std::env::set_var("LARP_NO_RT", "1") };
+        tracing::warn!(
+            tier = %tier_text(tier.unwrap_or(0)),
+            "host device: no-RT mode (LARP_NO_RT): ray queries run as misses and host ray tracing is off; \
+             shadows and indirect light from ray tracing are left out"
+        );
+        return;
+    }
     match ray_queries(tier, larp_core::switch::on("LARP_ALLOW_NO_RT")) {
         RayQueries::Supported => {}
         RayQueries::Partial => tracing::warn!("{}", ray_queries_partial(wine)),
