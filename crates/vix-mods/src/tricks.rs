@@ -292,8 +292,10 @@ pub fn script_thread_tick(image: usize) {
         state.slowed = false;
     } else if slow {
         state.slowed = call(image, "SET_TIME_SCALE", &mut [float(SLOW)], 0).is_some();
+        crate::kit2::slow_sound(image, state.slowed);
     } else if state.slowed {
         call(image, "SET_TIME_SCALE", &mut [float(1.0)], 0);
+        crate::kit2::slow_sound(image, menu::toggle("kit2.slowmo"));
         state.slowed = false;
     }
 

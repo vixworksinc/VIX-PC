@@ -215,6 +215,46 @@ fn handler_id(fn_ptr: usize) -> Option<u64> {
 /// looked up the same way as a check: its address must equal the table's (logged).
 const BY_ID: &[(&str, u64)] = &[
     ("ADD_EXPLOSION#selftest", 0x6256_DACF_8290_A709),
+    // Fix criminal profile: the police's open reports and how hard they come at you.
+    ("CANCEL_ALL_POLICE_REPORTS", 0x898F_4E90_4B06_F050),
+    ("RESET_WANTED_LEVEL_DIFFICULTY", 0x7174_F351_F9D2_EB0E),
+    // Body: the protagonist's weight, muscle and strength ranks (ids from Nod Menu, MIT).
+    ("SET_ATTRIBUTE_BASE_RANK", 0xA2B8_2B1A_A25E_D1FD),
+    ("GET_ATTRIBUTE_RANK", 0xD6FB_F21F_5B37_1DC1),
+    // A body refresh after the ranks change (tried in order; any may be absent).
+    ("_GET_PERSCHAR_INDEX_FROM_PED_INDEX", 0xC2AF_EF69_CD5E_1C47),
+    ("_GET_PERSCHAR_OUTFIT", 0x8213_FCAC_2369_AA2B),
+    ("_SET_PERSCHAR_OUTFIT", 0x12E2_F421_D207_632D),
+    ("_UPDATE_PED_VARIATION", 0xCC8C_A3E8_8256_E58F),
+    // kit2: slow-mo sound, animal attack, heli tail rotor.
+    ("ACTIVATE_AUDIO_SLOWMO_MODE", 0x45D1_4887_2FEF_FA2D),
+    ("DEACTIVATE_AUDIO_SLOWMO_MODE", 0x4CD9_D3A9_2239_CA2A),
+    ("_SET_ANIMAL_IS_WILD", 0x320C_3FF4_5146_827B),
+    ("TASK_COMBAT_ANIMAL_CHARGE_PED", 0x3066_0C97_11C5_5BEB),
+    ("SET_VEHICLE_OUT_OF_CONTROL", 0x6F3C_6EA7_5E7D_4D13),
+    ("SET_ENTITY_ANGULAR_VELOCITY", 0x6C02_4422_F1CA_C1EA),
+    ("IS_THIS_MODEL_A_HELI", 0x6241_EB3F_464A_92E9),
+    // Collision checks and the full restore after no-clip.
+    ("GET_ENTITY_COLLISION_DISABLED", 0xF0BA_5625_55D0_522C),
+    ("SET_ENTITY_COMPLETELY_DISABLE_COLLISION", 0xB7EC_78A5_1FA7_F137),
+    // kit.rs (ids and arguments from Nod Menu's SDK, MIT).
+    ("SET_PED_HEIGHT_CM", 0x895D_CFB4_6986_74C9),
+    ("RESET_PED_STAMINA", 0x38FC_39F2_C9AE_C500),
+    ("SET_PLAYER_UNDERWATER_BREATH_PERCENT", 0x16CA_1E25_4AE0_61BD),
+    ("VI_FILL_PLAYER_SPECIAL_ABILITY_PART", 0xFBAE_C255_4BC0_3245),
+    ("IS_PLAYER_BEING_ARRESTED", 0x9C3A_7C8B_37E7_C516),
+    ("RESET_PLAYER_ARREST_STATE", 0x3CE0_E8AF_ED6E_86CE),
+    ("SET_POLICE_DISPATCH_DISABLED", 0xBD98_CF67_6638_B3A1),
+    ("SET_CRIME_REPORTS_DISABLED", 0xD41C_3E86_7A5D_4652),
+    ("TASK_VEHICLE_DRIVE_TO_COORD", 0x9A62_8858_1D5D_55D0),
+    ("SET_PED_INFINITE_AMMO_ALL", 0xB974_9640_0434_A90C),
+    ("GET_PLAYERS_LAST_VEHICLE", 0xF4F4_E615_D069_188D),
+    ("SET_MINIMAP_FOW_REVEAL_COORDINATE", 0xA991_3491_8CCB_7BFD),
+    ("IS_RECIPE_AVAILABLE_FOR_VEHICLE", 0x2A3E_F9B7_C56C_783A),
+    ("ADD_VEHICLE_RECIPE", 0xF8D9_720A_B963_3C40),
+    ("BUSYSPINNER_OFF", 0xF157_B2F9_A70B_BE46),
+    ("_CLOSE_ALL_UIAPPS", 0xDCF3_A5ED_5284_8F08),
+    ("SUPPRESS_SHOCKING_EVENTS_NEXT_FRAME", 0xB1B1_B196_7B66_B052),
     ("EXPLODE_PED_HEAD", 0x5C72_F0C5_D2FA_312C),
     ("GET_PED_GROUP_INDEX", 0x4B18_598A_0E9D_1ECC),
     ("SET_PED_AS_GROUP_MEMBER", 0x9A24_CE4A_60CB_7F01),
@@ -444,13 +484,17 @@ fn prologue_jumps_to(buf: &[u8], h: usize, cold: usize) -> bool {
     false
 }
 
-/// The handler whose cold block loads `id`, if exactly one function in the code is it.
-fn find_by_id(image: usize, ranges: &[(usize, usize)], id: u64) -> Option<usize> {
+/// For each of `ids`: how many `mov r64, <id>` the code holds, and the handlers whose cold
+/// block loads it. One pass over the code for every id (it was one pass per id, ~70 ms each).
+fn find_all_by_id(
+    image: usize,
+    ranges: &[(usize, usize)],
+    ids: &[u64],
+) -> HashMap<u64, (usize, Vec<usize>)> {
     const CHUNK: usize = 4 << 20;
     const BACK: usize = 0x4000;
-    let needle = id.to_le_bytes();
-    let mut found: Vec<usize> = Vec::new();
-    let mut hits = 0usize;
+    let mut out: HashMap<u64, (usize, Vec<usize>)> =
+        ids.iter().map(|id| (*id, (0, Vec::new()))).collect();
     let mut buf = vec![0u8; CHUNK + 16];
     for &(start, end) in ranges {
         let mut at = start;
@@ -471,13 +515,15 @@ fn find_by_id(image: usize, ranges: &[(usize, usize)], id: u64) -> Option<usize>
                 }
             }
             for k in 2..len.saturating_sub(8) {
-                if buf[k..k + 8] != needle
-                    || !(buf[k - 2] == 0x48 || buf[k - 2] == 0x49)
-                    || !(0xB8..=0xBF).contains(&buf[k - 1])
-                {
+                if !(0xB8..=0xBF).contains(&buf[k - 1]) || !(buf[k - 2] == 0x48 || buf[k - 2] == 0x49) {
                     continue;
                 }
-                hits += 1;
+                let value = u64::from_le_bytes(buf[k..k + 8].try_into().unwrap_or_default());
+                let Some((hits, found)) = out.get_mut(&value) else {
+                    continue;
+                };
+                let id = value;
+                *hits += 1;
                 let cold = at + k - 2;
                 let mut lo = cold.saturating_sub(BACK).max(start);
                 let mut win = vec![0u8; cold + 2 - lo];
@@ -505,6 +551,12 @@ fn find_by_id(image: usize, ranges: &[(usize, usize)], id: u64) -> Option<usize>
             at += CHUNK;
         }
     }
+    out
+}
+
+/// The handler for `id` from [`find_all_by_id`]'s result, if exactly one function is it.
+fn found_by_id(all: &HashMap<u64, (usize, Vec<usize>)>, id: u64) -> Option<usize> {
+    let (hits, found) = all.get(&id)?;
     if found.len() != 1 {
         crate::scan::log(&format!(
             "natives: id {id:016X}: {hits} id match(es) in code, {} function(s) found",
@@ -521,8 +573,10 @@ static UNREAD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::
 fn bind_by_id(image: usize, map: &mut HashMap<&'static str, usize>) {
     let ranges = code_ranges(image);
     let began = std::time::Instant::now();
+    let ids: Vec<u64> = BY_ID.iter().map(|(_, id)| *id).collect();
+    let all = find_all_by_id(image, &ranges, &ids);
     for (name, id) in BY_ID {
-        match find_by_id(image, &ranges, *id) {
+        match found_by_id(&all, *id) {
             Some(addr) if name.ends_with("#selftest") => {
                 let table = NATIVES
                     .iter()

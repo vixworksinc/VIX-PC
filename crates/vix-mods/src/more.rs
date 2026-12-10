@@ -39,7 +39,7 @@ const HELD: &[Held] = &[
     Held { name: "more.nodamage", needs: &["SET_ENTITY_CAN_BE_DAMAGED"], apply: no_damage, every_tick: false },
     Held { name: "more.seatbelt", needs: &["SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE"], apply: seatbelt, every_tick: false },
     Held { name: "more.handbrake", needs: &["SET_VEHICLE_HANDBRAKE"], apply: handbrake, every_tick: false },
-    Held { name: "more.time.freeze", needs: &["PAUSE_CLOCK"], apply: freeze_clock, every_tick: false },
+    Held { name: "more.time.freeze", needs: &[], apply: freeze_clock, every_tick: false },
     Held { name: "more.time.pc", needs: &["SET_CLOCK_TIME"], apply: follow_pc_clock, every_tick: false },
     Held { name: "more.nocops", needs: &["SET_CREATE_RANDOM_COPS"], apply: no_cops, every_tick: false },
     Held { name: "more.notrains", needs: &["SET_RANDOM_TRAINS"], apply: no_trains, every_tick: false },
@@ -548,7 +548,8 @@ fn handbrake(image: usize, on: bool) -> bool {
 }
 
 fn freeze_clock(image: usize, on: bool) -> bool {
-    call(image, "PAUSE_CLOCK", &mut [flag(on), 0], 0).is_some()
+    // PAUSE_CLOCK reads a null clock on this build and crashes; hold it by setting it.
+    crate::weather::freeze_clock(image, on)
 }
 
 fn follow_pc_clock(image: usize, on: bool) -> bool {

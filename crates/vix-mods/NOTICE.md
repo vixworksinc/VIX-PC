@@ -98,3 +98,13 @@ DLSS frame generation's own present), the pad and keyboard reach it through
 movement still reaches the game while the menu is open. Two guards were added:
 the features wait while a save loads (until the new player has settled), and
 "Kill everyone nearby" leaves alone peds at the wheel or not yet streamed in.
+
+## Nod Menu
+
+The body buttons (`extras.rs`) and the rows in `src/kit.rs` (strength, height, infinite
+stamina/breath/ability, never busted, no police dispatch, autopilot, last car, car mods,
+infinite ammo, reveal map, calm city, clear stuck screens) call the natives Nod Menu calls,
+with the native ids, arguments, recipe hashes and map grid found in Nod Menu and its
+ScriptHookVI SDK (Copyright (c) 2026 Travers, MIT). No code was copied.
+
+`src/kit2.rs` (slow motion with sound, animal attack, heli tail rotor) uses the slow-motion sound mode, the native ids and the argument layouts Nod Menu passes (MIT, Copyright (c) 2026 Travers). No code was copied.

@@ -2215,9 +2215,59 @@ pub(crate) fn noclip_walk_rate() -> Option<f32> {
 
 fn release_noclip_entity(image: usize, guid: [u64; 2]) {
     set_entity_collision_ref(image, guid, true, true);
+    full_collision_on(image, guid);
     set_entity_gravity_ref(image, guid, true);
     freeze_entity_ref(image, guid, false);
     set_entity_velocity_ref(image, guid, [0.0, 0.0, 0.0]);
+}
+
+/// Whether the game reports `guid`'s collision as off (None: the check is not in this build).
+fn collision_disabled(image: usize, guid: [u64; 2]) -> Option<bool> {
+    crate::natives::call_guarded(image, "GET_ENTITY_COLLISION_DISABLED", &mut [guid[0], guid[1]], 1)
+        .ok()
+        .flatten()
+        .map(|r| r[0] & 0xFF != 0)
+}
+
+/// The stronger collision switch, on. If the game then reports collision off, that call
+/// meant the opposite here, and it is sent the other way.
+fn full_collision_on(image: usize, guid: [u64; 2]) {
+    let strong = |on: u64| {
+        let _ = crate::natives::call_guarded(image, "SET_ENTITY_COMPLETELY_DISABLE_COLLISION", &mut [guid[0], guid[1], on, 1], 0);
+    };
+    // Only with the check: unchecked, a switch that means the opposite here would stick.
+    if !crate::natives::is_bound("SET_ENTITY_COMPLETELY_DISABLE_COLLISION")
+        || !crate::natives::is_bound("GET_ENTITY_COLLISION_DISABLED")
+    {
+        return;
+    }
+    strong(1);
+    if collision_disabled(image, guid) == Some(true) {
+        strong(0);
+        set_entity_collision_ref(image, guid, true, true);
+    }
+}
+
+/// "Make me solid again": the player (and the vehicle they are in) get every collision
+/// switch back on, gravity on, unfrozen. Says what the game reports afterwards.
+pub(crate) fn restore_player_collision(image: usize) -> String {
+    let Some(me) = player_ped_ref(image) else {
+        return "solid: no player yet".to_owned();
+    };
+    let before = collision_disabled(image, me);
+    release_noclip_entity(image, me);
+    if let Some(car) = vehicle_ped_is_using(image, me) {
+        release_noclip_entity(image, car);
+    }
+    let after = collision_disabled(image, me);
+    let word = |v: Option<bool>| match v {
+        Some(true) => "off",
+        Some(false) => "on",
+        None => "unknown",
+    };
+    let line = format!("solid: collision was {}, now {}", word(before), word(after));
+    crate::scan::log(&line);
+    line
 }
 
 /// Collision and gravity off, and NOT frozen. Broadside/vice-tay (2026-11-30): upstream froze
@@ -2226,7 +2276,9 @@ fn release_noclip_entity(image: usize, guid: [u64; 2]) {
 /// 0x3C13738 while the title's main thread waited on it), so no-clip now flies by velocity.
 fn engage_noclip_entity(image: usize, guid: [u64; 2]) {
     freeze_entity_ref(image, guid, false);
-    set_entity_collision_ref(image, guid, false, false);
+    // Physics kept: off with physics dropped, the player came back from no-clip walking
+    // through walls and vehicles (the ground probe still held them up).
+    set_entity_collision_ref(image, guid, false, true);
     set_entity_gravity_ref(image, guid, false);
 }
 
@@ -2336,6 +2388,12 @@ pub fn script_player_tick(image: usize) {
             st.pos = None;
             st.cam_axes = None;
             say("noclip: off — restored collision, gravity and movement".to_owned());
+            if let Some(me) = player_ped_ref(image) {
+                crate::scan::log(&format!(
+                    "noclip: after release the game reports collision {:?} (true = still off)",
+                    collision_disabled(image, me)
+                ));
+            }
         }
         return;
     }

@@ -1934,7 +1934,7 @@ fn save_sky_plane(image: usize) -> String {
 
 fn freeze(image: usize, e: [u64; 2], on: bool) {
     if is_bound("FREEZE_ENTITY_POSITION") {
-        call(image, "FREEZE_ENTITY_POSITION", &mut [e[0], e[1], u64::from(on)], 0);
+        let _ = crate::natives::call_guarded(image, "FREEZE_ENTITY_POSITION", &mut [e[0], e[1], u64::from(on)], 0);
     }
 }
 
@@ -2018,6 +2018,9 @@ pub(crate) fn sky_jet_tick(image: usize) {
             set_invincible(image, me, true);
             // Onto its back, dropped from a few metres.
             crate::pedpool::teleport_player(image, [at[0], at[1], at[2] + 4.0]);
+            // Solid, so the player lands on the jet (after no-clip they fell through).
+            crate::pedpool::restore_player_collision(image);
+            let _ = crate::natives::call_guarded(image, "SET_ENTITY_COLLISION", &mut [jet[0], jet[1], 1, 1, 0], 0);
             crate::scan::log(&format!("sky jet: hung frozen at {:.0} m", at[2]));
             notify(format!("sky jet: frozen at {:.0} m. Drop the jet unfreezes it", at[2]));
             *slot = Some(SkyJet::Made { jet, at, frozen: true, grounded: None });
@@ -2281,7 +2284,10 @@ static CLOCK_PAUSED: AtomicBool = AtomicBool::new(false);
 /// the player's vehicle and whoever rides in it; new ones are caught as the player moves.
 /// Off lets them all go.
 pub(crate) fn freeze_time_tick(image: usize) {
-    use crate::natives::call;
+    // Guarded: a call that faults here ends the step, not the game.
+    let call = |image: usize, name: &str, args: &mut [u64], ret: u32| {
+        crate::natives::call_guarded(image, name, args, ret).ok().flatten()
+    };
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     {
         let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
@@ -2300,19 +2306,16 @@ pub(crate) fn freeze_time_tick(image: usize) {
                     call(image, "CLEAR_PED_TASKS", &mut [e[0], e[1], 1, 0], 0);
                 }
             }
-            if is_bound("PAUSE_CLOCK") {
-                call(image, "PAUSE_CLOCK", &mut [0, 0], 0);
-            }
+            crate::weather::freeze_clock(image, false);
             log_and_say("time: running again");
         }
         return;
     }
     if !CLOCK_PAUSED.swap(true, Ordering::AcqRel) {
-        if is_bound("PAUSE_CLOCK") {
-            call(image, "PAUSE_CLOCK", &mut [1, 0], 0);
-        }
         log_and_say("time: frozen");
     }
+    // The clock: held by setting it back (PAUSE_CLOCK crashes this build).
+    crate::weather::freeze_clock(image, true);
     let Some(me) = player_ped_ref(image) else { return };
     let mine = crate::pedpool::player_vehicle_guid(image);
     for ped in crate::pedpool::nearby_peds(image, 120.0, 48) {

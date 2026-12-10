@@ -248,6 +248,7 @@ fn gdi_rows(
     lay: &modart::Layout,
     pal: &Palette,
     title: Option<(&str, i32)>,
+    motion: Option<&modart::Motion>,
 ) {
     let count = (w * h) as usize;
     // SAFETY: a private memory DC and a DIB of our own, every handle checked
@@ -276,13 +277,13 @@ fn gdi_rows(
             }
             let previous = SelectObject(dc, dib.into());
             let face: Vec<u16> = format!("{}\0", menu::font_face()).encode_utf16().collect();
-            let make_font = |height: i32| {
+            let make_face = |height: i32, weight: i32, face: &[u16]| {
                 CreateFontW(
                     -height,
                     0,
                     0,
                     0,
-                    600,
+                    weight,
                     0,
                     0,
                     0,
@@ -294,34 +295,75 @@ fn gdi_rows(
                     PCWSTR(face.as_ptr()),
                 )
             };
+            let make_font = |height: i32| make_face(height, 600, &face);
             SetBkMode(dc, TRANSPARENT);
             if let Some((text, band)) = title.filter(|(_, band)| *band > 8) {
-                let font = make_font(band * 3 / 5);
+                let (title_face, weight) = menu::title_font();
+                let title_face: Vec<u16> = format!("{title_face}\0").encode_utf16().collect();
+                let font = make_face(band * 7 / 10, weight, &title_face);
                 let old = SelectObject(dc, font.into());
+                // Wide tracking: the letters stand apart, like a logo.
+                let _ = SetTextCharacterExtra(dc, (band / 12).max(1));
                 let wide: Vec<u16> = text.encode_utf16().collect();
                 let mut extent = SIZE::default();
                 let _ = GetTextExtentPoint32W(dc, &wide, &mut extent);
+                let ty = (band - extent.cy) / 2;
+                if motion.is_some() {
+                    // A neon edge: a dark drop shadow below-right, the accent just above-left.
+                    let d = (band / 20).max(1);
+                    SetTextColor(dc, colourref(modart::mix(pal.ink, [0, 0, 0], 0.6)));
+                    let _ = TextOutW(dc, lay.left + d, ty + d, &wide);
+                    SetTextColor(dc, colourref(pal.rule.1));
+                    let _ = TextOutW(dc, lay.left - 1, ty - 1, &wide);
+                }
                 SetTextColor(dc, colourref(pal.title));
-                let _ = TextOutW(dc, lay.left, (band - extent.cy) / 2, &wide);
+                let _ = TextOutW(dc, lay.left, ty, &wide);
+                let _ = SetTextCharacterExtra(dc, 0);
                 SelectObject(dc, old);
                 let _ = DeleteObject(font.into());
+                if motion.is_some() {
+                    let small = make_font((band * 3 / 10).max(6));
+                    let old = SelectObject(dc, small.into());
+                    let tag: Vec<u16> = "VIX LABS".encode_utf16().collect();
+                    let mut ext = SIZE::default();
+                    let _ = GetTextExtentPoint32W(dc, &tag, &mut ext);
+                    SetTextColor(dc, colourref(pal.rule.1));
+                    let _ = TextOutW(dc, w as i32 - lay.pad - ext.cx, (band - ext.cy) / 2, &tag);
+                    SelectObject(dc, old);
+                    let _ = DeleteObject(small.into());
+                }
             }
             let font = make_font(lay.line_h * 3 / 4);
             let old = SelectObject(dc, font.into());
             let right_x = w as i32 - lay.pad;
             for (i, row) in rows.iter().enumerate() {
                 let y = lay.text_top + i as i32 * lay.line_h;
+                // The entrance: each row slides in from the left and fades up, a moment
+                // after the one above it.
+                let (dx, fade) = match motion {
+                    Some(m) => {
+                        let p = m.entrance(i);
+                        (((1.0 - p) * lay.line_h as f32 * 1.6) as i32, p)
+                    }
+                    None => (0, 1.0),
+                };
+                if fade <= 0.02 {
+                    continue;
+                }
+                let ink = |rgb: [u8; 3]| colourref(modart::mix(pal.ink, rgb, fade));
                 if !row.text.is_empty() {
                     let wide: Vec<u16> = row.text.encode_utf16().collect();
-                    SetTextColor(dc, colourref(modart::left_colour(pal, row.kind)));
-                    let _ = TextOutW(dc, lay.left, y, &wide);
+                    SetTextColor(dc, ink(modart::left_colour(pal, row.kind)));
+                    let _ = TextOutW(dc, lay.left + dx, y, &wide);
                 }
-                if !row.right.is_empty() {
+                // Toggles show a switch (painted with the chrome), not the words.
+                let switch = motion.is_some() && (row.right == "ON" || row.right == "OFF");
+                if !row.right.is_empty() && !switch {
                     let wide: Vec<u16> = row.right.encode_utf16().collect();
                     let mut extent = SIZE::default();
                     let _ = GetTextExtentPoint32W(dc, &wide, &mut extent);
-                    SetTextColor(dc, colourref(modart::right_colour(pal, row.kind)));
-                    let _ = TextOutW(dc, right_x - extent.cx, y, &wide);
+                    SetTextColor(dc, ink(modart::right_colour(pal, row.kind)));
+                    let _ = TextOutW(dc, right_x - extent.cx + dx, y, &wide);
                 }
             }
             SelectObject(dc, old);
@@ -736,15 +778,28 @@ impl ModPanel {
             key.push_str(&line.right);
             key.push('\u{2}');
         }
-        let tick = if modart::animated() { (modart::seconds() * 12.0) as u64 } else { 0 };
+        let target = rows
+            .iter()
+            .position(|row| row.kind == Kind::Selected)
+            .map(|i| (lay.text_top + i as i32 * lay.line_h) as f32);
+        let motion = modart::step_motion(lines.first().map_or("", |l| l.text.as_str()), target);
+        // While something glides or slides in, about 60 paints a second; at rest the
+        // light sweep and the pulse only need 15. Nothing moves when Animations is off.
+        let tick = if motion.busy {
+            (modart::seconds() * 60.0) as u64
+        } else if modart::animated() {
+            (modart::seconds() * 15.0) as u64
+        } else {
+            0
+        };
         key.push_str(&format!("{panel_w}x{panel_h}/{tick}/{:?}", menu::choice("menu.theme")));
         if self.painted.as_deref() != Some(key.as_str()) {
             let pal = modart::palette();
-            let mut picture = modart::rasterise_chrome(panel_w, panel_h, &lines, &lay, &pal);
+            let mut picture = modart::rasterise_chrome(panel_w, panel_h, &lines, &lay, &pal, &motion);
             let band = lay.header_h.max(0) as usize;
             modart::draw_particles(&mut picture, panel_w as usize, panel_h as usize, band, &pal);
             modart::draw_border(&mut picture, panel_w as usize, panel_h as usize, &pal);
-            gdi_rows(&mut picture, panel_w, panel_h, &rows, &lay, &pal, Some((menu::TITLE, lay.header_h)));
+            gdi_rows(&mut picture, panel_w, panel_h, &rows, &lay, &pal, Some((menu::TITLE, lay.header_h)), Some(&motion));
             surface.write(&picture, panel_w, panel_h);
             self.painted = Some(key);
             self.painted_size = (panel_w, panel_h);
@@ -876,7 +931,7 @@ impl HudPanel {
                 .iter()
                 .map(|line| modart::Row { line: 0, text: line.text.clone(), right: String::new(), kind: line.kind })
                 .collect();
-            gdi_rows(&mut picture, w, h, &rows, &lay, &pal, None);
+            gdi_rows(&mut picture, w, h, &rows, &lay, &pal, None, None);
             surface.write(&picture, w, h);
             self.painted = Some(key);
         }
@@ -1043,3 +1098,4 @@ pub(crate) fn record(host: &Host, list: &ID3D12GraphicsCommandList, back: &ID3D1
     hud.draw(host, list, back, (width, height), format, None);
     panel.draw(host, list, back, (width, height), format, None);
 }
+

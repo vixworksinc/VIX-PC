@@ -390,3 +390,29 @@ fn step_check(image: usize) {
     menu::set_readout("weather.status", msg.clone());
     notify(msg);
 }
+
+/// The time a "freeze" caught, re-set on every call while on (PAUSE_CLOCK reads a null
+/// clock on this build and takes the game down, so the clock is held by setting it).
+static FROZEN_CLOCK: Mutex<Option<(u32, u32)>> = Mutex::new(None);
+
+/// Holds the clock where it is while `on`: the first call reads the time, every later
+/// call puts it back. Off forgets it, and the clock runs on from there.
+pub(crate) fn freeze_clock(image: usize, on: bool) -> bool {
+    let mut slot = FROZEN_CLOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if !on {
+        *slot = None;
+        return true;
+    }
+    if slot.is_none() {
+        let hour = (invoke_slots(image, GET_CLOCK_HOURS_RVA, &mut [], 1)[0] & 0xFFFF) as u32;
+        let minute = (invoke_slots(image, GET_CLOCK_MINUTES_RVA, &mut [], 1)[0] & 0xFFFF) as u32;
+        if hour > 23 || minute > 59 {
+            return false;
+        }
+        *slot = Some((hour, minute));
+    }
+    if let Some((hour, minute)) = *slot {
+        invoke_slots(image, SET_CLOCK_TIME_RVA, &mut [u64::from(hour), u64::from(minute), 0, 0], 0);
+    }
+    true
+}

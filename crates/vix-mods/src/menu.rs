@@ -955,13 +955,13 @@ impl Menu {
                                 })
                             })
                             .unwrap_or("none");
-                        Line::both(label(entry), format!("< {} >", fit(option, 28)), kind)
+                        Line::both(label(entry), format!("‹ {} ›", fit(option, 28)), kind)
                     }
                     Entry::Readout(name) => {
                         Line::both(label(entry), fit(self.readout(name), 28), Kind::Readout)
                     }
                     Entry::Note(text) => Line::left(*text, Kind::Note),
-                    Entry::Action(_) | Entry::Submenu(_) => Line::both(label(entry), ">", kind),
+                    Entry::Action(_) | Entry::Submenu(_) => Line::both(label(entry), "›", kind),
                 };
                 out.push(line.of(i));
             }
@@ -1170,6 +1170,9 @@ fn label(entry: &Entry) -> String {
         return "Summon selected".to_owned();
     }
     if let Some(known) = crate::more::label(name)
+        .or_else(|| crate::kit::label(name))
+        .or_else(|| crate::zombie::label(name))
+        .or_else(|| crate::kit2::label(name))
         .or_else(|| crate::tricks::label(name))
         .or_else(|| crate::sticky::label(name))
         .or_else(|| crate::camprobe::label(name))
@@ -1255,6 +1258,12 @@ fn label(entry: &Entry) -> String {
         "extras.heal" => "Heal",
         "extras.autoheal" => "Keep health full",
         "extras.wanted.clear" => "Clear wanted level",
+        "extras.wanted.profile" => "Fix criminal profile",
+        "extras.body.status" => "Body",
+        "extras.body.skinny" => "Body: skinny",
+        "extras.body.normal" => "Body: normal",
+        "extras.body.buff" => "Body: buff",
+        "extras.body.hulk" => "Body: Hulk",
         "extras.wanted.never" => "Never wanted",
         "extras.invisible" => "Invisible",
         "extras.moverate" => "Fast-run speed",
@@ -1416,6 +1425,7 @@ fn label(entry: &Entry) -> String {
         "menu.banner" => "Header band",
         "menu.border" => "Border",
         "menu.particles" => "Particles",
+        "menu.motion" => "Animations",
         "menu.theme" => "Theme",
         "menu.opacity" => "Opacity",
         "menu.color.sel.a" => "Highlight A",
@@ -1433,6 +1443,7 @@ fn label(entry: &Entry) -> String {
         "menu.color.note" => "Hints",
         "menu.color.footer" => "Footer text",
         "menu.font" => "Font",
+        "menu.titlefont" => "Title font",
         "menu.text" => "Text size",
         "menu.width" => "Menu width",
         "menu.pos.x" => "Position X",
@@ -1495,6 +1506,9 @@ fn hint(entry: &Entry) -> &'static str {
         return line;
     }
     if let Some(line) = crate::more::hint(entry)
+        .or_else(|| crate::kit::hint(entry))
+        .or_else(|| crate::zombie::hint(entry))
+        .or_else(|| crate::kit2::hint(entry))
         .or_else(|| crate::tricks::hint(entry))
         .or_else(|| crate::sticky::hint(entry))
         .or_else(|| crate::camprobe::hint(entry))
@@ -1689,6 +1703,7 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Toggle("menu.banner") => "The coloured band with the title over the list",
         Entry::Toggle("menu.border") => "The animated frame around the panel",
         Entry::Toggle("menu.particles") => "The drifting specks over the header band",
+        Entry::Toggle("menu.motion") => "Gliding selection, rows sliding in, light sweeps and switches",
         Entry::Toggle("menu.hints") => "The one-line description under the list",
         Entry::Toggle("menu.footer") => "The version and frame-rate line under the list",
         Entry::Choice("menu.theme") => {
@@ -1704,6 +1719,7 @@ fn hint(entry: &Entry) -> &'static str {
         Entry::Choice("menu.particles.amount") => "How many particles drift over the header",
         Entry::Choice("menu.particles.speed") => "How fast the particles drift",
         Entry::Choice("menu.font") => "The typeface the panel draws with",
+        Entry::Choice("menu.titlefont") => "The typeface of the big title in the header band",
         Entry::Choice("menu.text") => "Row height and font size",
         Entry::Choice("menu.width") => "How wide the panel is drawn",
         Entry::Choice(name) if name.starts_with("menu.color.") => {
@@ -1915,8 +1931,8 @@ const CHOICES: &[(&str, &[&str], &str)] = &[
     ),
     (
         "menu.theme",
-        &["vix", "sunset", "vice", "mono", "custom"],
-        "vix",
+        &["neon", "vix", "sunset", "vice", "mono", "custom"],
+        "neon",
     ),
     ("menu.opacity", &["solid", "glass", "clear"], "solid"),
     ("menu.pos.x", &["free", "left", "center", "right"], "free"),
@@ -1957,14 +1973,24 @@ const CHOICES: &[(&str, &[&str], &str)] = &[
         "menu.font",
         &[
             "bahnschrift",
+            "condensed",
             "segoe",
+            "franklin",
+            "corbel",
+            "candara",
             "tahoma",
             "verdana",
             "georgia",
             "consolas",
+            "cascadia",
             "trebuchet",
         ],
         "bahnschrift",
+    ),
+    (
+        "menu.titlefont",
+        &["black", "impact", "condensed", "franklin", "arial black", "same as rows"],
+        "black",
     ),
     (
         "menu.text",
@@ -1985,10 +2011,10 @@ const CHOICES: &[(&str, &[&str], &str)] = &[
 ];
 
 /// The defaults "Reset" puts back (every choice but the profile slot).
-const DEFAULT_CHOICES: [(&str, &str); 33] = {
-    let mut out = [("", ""); 33];
+const DEFAULT_CHOICES: [(&str, &str); 34] = {
+    let mut out = [("", ""); 34];
     let mut i = 0;
-    while i < 33 {
+    while i < 34 {
         out[i] = (CHOICES[i].0, CHOICES[i].2);
         i += 1;
     }
@@ -1997,7 +2023,7 @@ const DEFAULT_CHOICES: [(&str, &str); 33] = {
 
 /// Every switch and its default. The FPS box is off: Broadside already has
 /// its own frame-rate line, and the menu should cost nothing while closed.
-const DEFAULT_TOGGLES: [(&str, bool); 9] = [
+const DEFAULT_TOGGLES: [(&str, bool); 11] = [
     ("menu.move", true),
     ("overlay.fps", false),
     ("overlay.frame", true),
@@ -2006,6 +2032,9 @@ const DEFAULT_TOGGLES: [(&str, bool); 9] = [
     ("menu.particles", false),
     // Set once the VIX-PC look has been applied over older saved settings.
     ("menu.styled", false),
+    // Set once the neon look (2026-12-10) has been applied over older saved settings.
+    ("menu.styled.neon", false),
+    ("menu.motion", true),
     ("menu.hints", true),
     ("menu.footer", true),
 ];
@@ -2070,6 +2099,7 @@ pub fn install_default() {
     );
     menu.add_page(
         Page::new("Effects")
+            .with(Entry::Toggle("menu.motion"))
             .with(Entry::Toggle("menu.banner"))
             .with(Entry::Toggle("menu.border"))
             .with(Entry::Choice("menu.border.width"))
@@ -2112,6 +2142,7 @@ pub fn install_default() {
     menu.add_page(
         Page::new("Text")
             .with(Entry::Choice("menu.font"))
+            .with(Entry::Choice("menu.titlefont"))
             .with(Entry::Choice("menu.text")),
     );
     menu.add_page(
@@ -2230,6 +2261,7 @@ pub fn install_default() {
             .with(Entry::Action("extras.heal"))
             .with(Entry::Toggle("extras.autoheal"))
             .with(Entry::Action("extras.wanted.clear"))
+            .with(Entry::Action("extras.wanted.profile"))
             .with(Entry::Toggle("extras.wanted.never"))
             .with(Entry::Toggle("extras.fastrun"))
             .with(Entry::Choice("extras.moverate"))
@@ -2428,7 +2460,17 @@ pub fn install_default() {
         menu.set_toggle("menu.particles", false);
         menu.set_toggle("menu.styled", true);
     }
+    // The neon look and its motion, once, over any older saved look.
+    if !menu.toggle("menu.styled.neon") {
+        menu.set_choice("menu.theme", "neon");
+        menu.set_toggle("menu.banner", true);
+        menu.set_toggle("menu.motion", true);
+        menu.set_toggle("menu.styled.neon", true);
+    }
     crate::more::install(&mut menu);
+    crate::kit::install(&mut menu);
+    crate::zombie::install(&mut menu);
+    crate::kit2::install(&mut menu);
     crate::tricks::install(&mut menu);
     crate::sticky::install(&mut menu);
     crate::arrange::arrange(&mut menu);
@@ -2448,7 +2490,10 @@ pub fn install_default() {
 
 /// Switches that act on the player at once and are not carried over from the last run:
 /// a saved Fly switched no-clip on while the world was still loading.
-const START_OFF: [&str; 29] = [
+const START_OFF: [&str; 32] = [
+    "kit2.slowmo",
+    "zombie.mode",
+    "zombie.self",
     "camprobe.on",
     "tricks.superjump",
     "tricks.feather",
@@ -2642,12 +2687,29 @@ pub fn key(key: Key) -> bool {
 pub fn font_face() -> &'static str {
     match choice("menu.font") {
         Some("segoe") => "Segoe UI Semibold",
+        Some("condensed") => "Bahnschrift SemiBold SemiConden",
+        Some("franklin") => "Franklin Gothic Medium",
+        Some("corbel") => "Corbel",
+        Some("candara") => "Candara",
+        Some("cascadia") => "Cascadia Mono",
         Some("tahoma") => "Tahoma",
         Some("verdana") => "Verdana",
         Some("georgia") => "Georgia",
         Some("consolas") => "Consolas",
         Some("trebuchet") => "Trebuchet MS",
         _ => "Bahnschrift SemiBold",
+    }
+}
+
+/// The title's typeface and weight (the big name in the header band).
+pub fn title_font() -> (&'static str, i32) {
+    match choice("menu.titlefont") {
+        Some("impact") => ("Impact", 400),
+        Some("condensed") => ("Bahnschrift Bold SemiCondensed", 700),
+        Some("franklin") => ("Franklin Gothic Medium", 400),
+        Some("arial black") => ("Arial Black", 900),
+        Some("same as rows") => (font_face(), 700),
+        _ => ("Segoe UI Black", 900),
     }
 }
 
@@ -2854,7 +2916,7 @@ mod tests {
         assert_eq!(lines[0].right, "1/5");
         assert_eq!(lines[1].kind, Kind::Selected);
         assert_eq!(lines[2].right, "OFF");
-        assert_eq!(lines[4].right, "< x >");
+        assert_eq!(lines[4].right, "‹ x ›");
         assert!(lines.iter().any(|l| l.kind == Kind::Footer));
     }
 

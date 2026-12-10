@@ -61,8 +61,20 @@ fn lift(rgb: [u8; 3], amount: f32) -> [u8; 3] {
 pub(super) fn palette() -> Palette {
     let m = menu::global();
     let pick = |name: &str, fallback: &str| named(m.choice(name).unwrap_or(fallback));
-    let theme = m.choice("menu.theme").unwrap_or("vix");
+    let theme = m.choice("menu.theme").unwrap_or("neon");
     let (sel, rule, ink, text, header, readout, footer, value, note) = match theme {
+        // Neon: near-black blue-violet glass, a hot pink to electric cyan sweep, bright type.
+        "neon" => (
+            ([255, 46, 160], [120, 70, 255]),
+            ([255, 46, 160], [40, 220, 255]),
+            [12, 10, 26],
+            [236, 236, 250],
+            [120, 232, 255],
+            [120, 232, 255],
+            [170, 160, 210],
+            [255, 214, 120],
+            [150, 146, 190],
+        ),
         // VIX-PC: a beach at dusk. Deep violet panel, a pink-to-peach sunset band on the
         // selected row, lavender sky for text and edges.
         "vix" => (
@@ -367,6 +379,7 @@ pub(super) fn rasterise_chrome(
     lines: &[Line],
     lay: &Layout,
     pal: &Palette,
+    motion: &Motion,
 ) -> Vec<u8> {
     let (w, h) = (width as usize, height as usize);
     let mut px = vec![0u8; w * h * 4];
@@ -376,20 +389,53 @@ pub(super) fn rasterise_chrome(
     let panel_w = lay.panel_w;
     let line_h = lay.line_h;
     fill(&mut px, w, h, 0, 0, panel_w, lay.panel_h, pal.ink, opacity());
+    // A faint vertical wash: lighter at the top, so the panel reads as glass, not a flat box.
+    let wash = lift(pal.ink, 0.06);
+    let steps = 8;
+    for s in 0..steps {
+        let y0 = lay.header_h + (lay.panel_h - lay.header_h) * s / steps;
+        let y1 = lay.header_h + (lay.panel_h - lay.header_h) * (s + 1) / steps;
+        fill(&mut px, w, h, 0, y0, panel_w, y1 - y0, wash, 0.5 * (1.0 - s as f32 / steps as f32));
+    }
+    let t = motion.time;
     if lay.header_h > 0 {
-        // The band: the rule's two colours, dimmed toward the backdrop.
+        // The band: the rule's two colours, dimmed toward the backdrop; in motion the
+        // colours breathe and a light sweeps across.
         let (a, b) = pal.rule;
-        let (a, b) = if menu::choice("menu.theme") == Some("vix") { (pal.strip, pal.strip) } else { (blend(a, pal.ink, 0.35), blend(b, pal.ink, 0.35)) };
+        let (a, b) = if menu::choice("menu.theme") == Some("vix") {
+            (pal.strip, pal.strip)
+        } else {
+            let swing = if motion.on { (t * 0.8).sin() * 0.12 } else { 0.0 };
+            (blend(a, pal.ink, 0.35 + swing), blend(b, pal.ink, 0.35 - swing))
+        };
         fill_gradient(&mut px, w, h, 0, 0, panel_w, lay.header_h, a, b, 0.95);
+        if motion.on {
+            shine(&mut px, w, h, 0, 0, panel_w, lay.header_h, t * 0.45, 0.22);
+        }
     }
     fill_gradient(&mut px, w, h, 0, lay.header_h, panel_w, 2 * lay.scale as i32, pal.rule.0, pal.rule.1, 0.95);
     let rows = wrap(lines, lay.columns);
     let last = rows.len().saturating_sub(1);
+    // The selection: a gliding bar (it eases from the last row to this one), a bright
+    // edge on the left that pulses, and a light that sweeps across it.
+    if let Some(sel_y) = motion.sel_y {
+        let y = sel_y.round() as i32;
+        let pulse = if motion.on { 0.75 + 0.25 * (t * 4.0).sin() } else { 1.0 };
+        fill_gradient(&mut px, w, h, 0, y, panel_w, line_h, pal.sel.0, pal.sel.1, 0.92);
+        fill(&mut px, w, h, 0, y, panel_w, 1, [255, 255, 255], 0.18);
+        fill(&mut px, w, h, 0, y + line_h - 1, panel_w, 1, [0, 0, 0], 0.25);
+        let edge = (3 * lay.scale as i32).max(3);
+        fill(&mut px, w, h, 0, y, edge, line_h, lift(pal.sel.0, 0.55), pulse);
+        if motion.on {
+            shine(&mut px, w, h, 0, y, panel_w, line_h, t * 0.6 + 0.3, 0.28);
+        }
+    }
     for (i, row) in rows.iter().enumerate() {
         let y = lay.text_top + i as i32 * line_h;
         match row.kind {
-            Kind::Selected => {
-                fill_gradient(&mut px, w, h, 0, y, panel_w, line_h, pal.sel.0, pal.sel.1, 0.95);
+            Kind::Selected => {}
+            Kind::Item | Kind::Readout if i % 2 == 1 => {
+                fill(&mut px, w, h, 0, y, panel_w, line_h, [255, 255, 255], 0.025);
             }
             Kind::Header | Kind::Footer => {
                 fill(&mut px, w, h, 0, y, panel_w, line_h, pal.strip, 0.9);
@@ -402,7 +448,185 @@ pub(super) fn rasterise_chrome(
             _ => {}
         }
     }
+    // Toggles: a switch instead of ON / OFF.
+    for (i, row) in rows.iter().enumerate() {
+        let on = match row.right.as_str() {
+            "ON" => true,
+            "OFF" => false,
+            _ => continue,
+        };
+        let y = lay.text_top + i as i32 * line_h;
+        draw_switch(&mut px, w, h, panel_w - lay.pad, y, line_h, on, row.kind == Kind::Selected, pal);
+    }
     px
+}
+
+/// Where the switch for a row sits: its width (right-aligned at `right`).
+pub(super) fn switch_width(line_h: i32) -> i32 {
+    (line_h * 17 / 10).max(14)
+}
+
+/// An on/off switch: a rounded track and a round knob.
+#[allow(clippy::too_many_arguments)]
+fn draw_switch(px: &mut [u8], w: usize, h: usize, right: i32, y: i32, line_h: i32, on: bool, selected: bool, pal: &Palette) {
+    let th = (line_h * 11 / 20).max(8);
+    let tw = switch_width(line_h);
+    let x = right - tw;
+    let ty = y + (line_h - th) / 2;
+    let r = th / 2;
+    let (track, alpha) = if on {
+        (blend(pal.rule.0, pal.rule.1, 0.5), 1.0)
+    } else if selected {
+        ([20, 16, 34], 0.55)
+    } else {
+        ([255, 255, 255], 0.10)
+    };
+    pill(px, w, h, x, ty, tw, th, track, alpha);
+    if on {
+        fill_gradient_clip(px, w, h, x, ty, tw, th, pal.rule.0, pal.rule.1, r);
+    }
+    let knob_r = (r - 2).max(2);
+    let cx = if on { x + tw - r } else { x + r };
+    let knob = if on { [255, 255, 255] } else { blend([255, 255, 255], pal.ink, 0.35) };
+    disc(px, w, h, cx, ty + r, knob_r, knob, 1.0);
+}
+
+/// A rounded bar (ends are half-discs).
+#[allow(clippy::too_many_arguments)]
+fn pill(px: &mut [u8], w: usize, h: usize, x: i32, y: i32, rw: i32, rh: i32, rgb: [u8; 3], alpha: f32) {
+    let r = rh / 2;
+    fill(px, w, h, x + r, y, (rw - 2 * r).max(0), rh, rgb, alpha);
+    half_disc(px, w, h, x + r, y + r, r, rgb, alpha, true);
+    half_disc(px, w, h, x + rw - r, y + r, r, rgb, alpha, false);
+}
+
+/// The gradient inside a pill's outline.
+#[allow(clippy::too_many_arguments)]
+fn fill_gradient_clip(px: &mut [u8], w: usize, h: usize, x: i32, y: i32, rw: i32, rh: i32, from: [u8; 3], to: [u8; 3], r: i32) {
+    let span = (rw - 1).max(1) as f32;
+    for column in 0..rw {
+        let dx = if column < r { r - column } else if column >= rw - r { column - (rw - r) + 1 } else { 0 };
+        let cut = if dx > 0 {
+            let dy = ((r * r - dx * dx).max(0) as f32).sqrt() as i32;
+            r - dy
+        } else {
+            0
+        };
+        fill(px, w, h, x + column, y + cut, 1, (rh - 2 * cut).max(0), blend(from, to, column as f32 / span), 1.0);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn half_disc(px: &mut [u8], w: usize, h: usize, cx: i32, cy: i32, r: i32, rgb: [u8; 3], alpha: f32, left: bool) {
+    for dy in -r..r {
+        let half = ((r * r - dy * dy).max(0) as f32).sqrt() as i32;
+        if left {
+            fill(px, w, h, cx - half, cy + dy, half, 1, rgb, alpha);
+        } else {
+            fill(px, w, h, cx, cy + dy, half, 1, rgb, alpha);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn disc(px: &mut [u8], w: usize, h: usize, cx: i32, cy: i32, r: i32, rgb: [u8; 3], alpha: f32) {
+    for dy in -r..=r {
+        let half = ((r * r - dy * dy).max(0) as f32).sqrt() as i32;
+        fill(px, w, h, cx - half, cy + dy, 2 * half + 1, 1, rgb, alpha);
+    }
+}
+
+/// A slanted band of light crossing `x..x+rw` once per unit of `phase` (then a rest).
+#[allow(clippy::too_many_arguments)]
+fn shine(px: &mut [u8], w: usize, h: usize, x: i32, y: i32, rw: i32, rh: i32, phase: f32, strength: f32) {
+    let cycle = phase.rem_euclid(1.0) * 1.8 - 0.4;
+    if !(-0.4..=1.2).contains(&cycle) {
+        return;
+    }
+    let band = (rw / 6).max(8) as f32;
+    let centre = x as f32 + cycle * rw as f32;
+    for row in 0..rh {
+        let slant = (rh - row) as f32 * 0.6;
+        let c = centre + slant;
+        let x0 = (c - band).floor() as i32;
+        let x1 = (c + band).ceil() as i32;
+        for column in x0.max(x)..x1.min(x + rw) {
+            let d = ((column as f32 - c) / band).abs();
+            let a = (1.0 - d).max(0.0);
+            if a > 0.0 {
+                fill(px, w, h, column, y + row, 1, 1, [255, 255, 255], strength * a * a);
+            }
+        }
+    }
+}
+
+/// What moves in this paint: the clock, where the selection bar is now, and how far
+/// each row's entrance has got.
+pub(super) struct Motion {
+    pub time: f32,
+    /// Whether motion is switched on (Menu Settings: Animations).
+    pub on: bool,
+    /// The selection bar's top, mid-glide.
+    pub sel_y: Option<f32>,
+    /// Seconds since this page appeared (rows slide in over the first quarter second).
+    pub since_page: f32,
+    /// Whether something is still moving toward rest (paint often until it settles).
+    pub busy: bool,
+}
+
+impl Motion {
+    /// How far row `i` has slid in: 0 = not yet, 1 = in place.
+    pub fn entrance(&self, i: usize) -> f32 {
+        if !self.on {
+            return 1.0;
+        }
+        let t = (self.since_page - i as f32 * 0.018) / 0.16;
+        let t = t.clamp(0.0, 1.0);
+        1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
+    }
+}
+
+struct MotionState {
+    sel_y: Option<f32>,
+    at: std::time::Instant,
+    page: String,
+    page_at: std::time::Instant,
+}
+
+static MOTION: std::sync::Mutex<Option<MotionState>> = std::sync::Mutex::new(None);
+
+/// Steps the animations to now: `page` names the page (a new one replays the entrance,
+/// as does reopening after a while), `target` is the selected row's top.
+pub(super) fn step_motion(page: &str, target: Option<f32>) -> Motion {
+    let now = std::time::Instant::now();
+    let on = menu::toggle("menu.motion");
+    let mut guard = MOTION.lock().unwrap_or_else(|e| e.into_inner());
+    let st = guard.get_or_insert_with(|| MotionState { sel_y: None, at: now, page: String::new(), page_at: now });
+    let gap = now.duration_since(st.at).as_secs_f32();
+    if st.page != page || gap > 0.5 {
+        st.page = page.to_owned();
+        st.page_at = now;
+        st.sel_y = None;
+    }
+    st.sel_y = match (st.sel_y, target) {
+        (Some(from), Some(to)) if on => {
+            // Exponential glide: about 90% of the way in 0.1 s, whatever the frame rate.
+            let k = 1.0 - (-gap.min(0.1) * 22.0).exp();
+            let next = from + (to - from) * k;
+            Some(if (to - next).abs() < 0.5 { to } else { next })
+        }
+        (_, to) => to,
+    };
+    st.at = now;
+    let since_page = now.duration_since(st.page_at).as_secs_f32();
+    let gliding = matches!((st.sel_y, target), (Some(a), Some(b)) if (a - b).abs() >= 0.5);
+    Motion {
+        time: seconds(),
+        on,
+        sel_y: st.sel_y,
+        since_page,
+        busy: on && (gliding || since_page < 0.45),
+    }
 }
 
 /// Word wrap: a line longer than the panel becomes several rows, and the
@@ -481,22 +705,22 @@ fn fill(px: &mut [u8], w: usize, h: usize, x: i32, y: i32, rw: i32, rh: i32, rgb
     let y1 = (y + rh).clamp(0, h as i32);
     let x0 = x.clamp(0, w as i32);
     let y0 = y.clamp(0, h as i32);
-    let sa = alpha.clamp(0.0, 1.0);
-    let inv = 1.0 - sa;
+    // Integer blending (the panel repaints while it animates, so this is the hot loop).
+    let a = (alpha.clamp(0.0, 1.0) * 256.0).round() as u32;
+    if a == 0 {
+        return;
+    }
+    let inv = 256 - a;
+    let src = [u32::from(rgb[0]) * a, u32::from(rgb[1]) * a, u32::from(rgb[2]) * a];
     for row in y0..y1 {
+        let base = row as usize * w;
         for column in x0..x1 {
-            let i = (row as usize * w + column as usize) * 4;
-            let da = f32::from(px[i + 3]) / 255.0;
-            let out_a = sa + da * inv;
-            if out_a <= 0.0 {
-                continue;
-            }
-            for (c, value) in rgb.iter().enumerate() {
-                let src = f32::from(*value) * sa;
-                let dst = f32::from(px[i + c]);
-                px[i + c] = (src + dst * inv).min(255.0) as u8;
-            }
-            px[i + 3] = (out_a * 255.0).min(255.0) as u8;
+            let i = (base + column as usize) * 4;
+            px[i] = ((src[0] + u32::from(px[i]) * inv) >> 8) as u8;
+            px[i + 1] = ((src[1] + u32::from(px[i + 1]) * inv) >> 8) as u8;
+            px[i + 2] = ((src[2] + u32::from(px[i + 2]) * inv) >> 8) as u8;
+            let da = u32::from(px[i + 3]);
+            px[i + 3] = ((a * 255 + da * inv) >> 8).min(255) as u8;
         }
     }
 }
@@ -570,7 +794,9 @@ pub(super) fn draw_particles(px: &mut [u8], w: usize, h: usize, header_h: usize,
 /// Whether the panel moves on its own (border or particles), so it is
 /// repainted a few times a second even when nothing else changed.
 pub(super) fn animated() -> bool {
-    menu::toggle("menu.border") || (menu::toggle("menu.particles") && menu::toggle("menu.banner"))
+    menu::toggle("menu.motion")
+        || menu::toggle("menu.border")
+        || (menu::toggle("menu.particles") && menu::toggle("menu.banner"))
 }
 
 /// A point on the rule's loop: a, the middle, b, back to a.
@@ -593,6 +819,11 @@ pub(super) fn opacity() -> f32 {
 pub(super) fn seconds() -> f32 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     START.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()
+}
+
+/// `blend` for the panel: `from` toward `to` by `t`.
+pub(super) fn mix(from: [u8; 3], to: [u8; 3], t: f32) -> [u8; 3] {
+    blend(from, to, t)
 }
 
 fn blend(from: [u8; 3], to: [u8; 3], t: f32) -> [u8; 3] {

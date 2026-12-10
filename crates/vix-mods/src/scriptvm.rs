@@ -410,7 +410,71 @@ unsafe extern "system" fn program_link_detour(program: *mut u8) {
             map.insert(hash, addr);
         }
         crate::scriptlog::note_loaded(hash);
+        dump_program(hash, addr);
     }
+}
+
+/// `VIX_SCRIPT_DUMP=1`: every script program the game links is written, decrypted as it
+/// sits in memory, to `<menu folder>/script-dump/<hash>/` (its header, its code, and each
+/// block its header points at), once per program. Off by default; only reads.
+fn dump_program(hash: u32, program: usize) {
+    static ON: OnceLock<bool> = OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var("VIX_SCRIPT_DUMP").is_ok_and(|v| v.trim() == "1")) {
+        return;
+    }
+    static SEEN: Mutex<Option<std::collections::HashSet<u32>>> = Mutex::new(None);
+    {
+        let Ok(mut seen) = SEEN.lock() else { return };
+        if !seen.get_or_insert_with(Default::default).insert(hash) {
+            return;
+        }
+    }
+    let dir = crate::menu::root_dir().join("script-dump").join(format!("{hash:08X}"));
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    const HEADER: usize = 0x400;
+    const MAX_BLOCK: usize = 8 << 20;
+    const PIECE: usize = 4096;
+    // Reads up to `max` bytes from `at`, stopping at the first page that cannot be read.
+    let grab = |at: usize, max: usize| -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut buf = vec![0u8; PIECE];
+        while out.len() < max {
+            let n = (max - out.len()).min(PIECE);
+            if !player::read_raw(at + out.len(), &mut buf[..n]) {
+                break;
+            }
+            out.extend_from_slice(&buf[..n]);
+        }
+        out
+    };
+    let header = grab(program, HEADER);
+    let _ = std::fs::write(dir.join("header.bin"), &header);
+    if let (Some(code), Some(size)) =
+        (read_usize(program + PROG_CODE_BASE), read_u32(program + PROG_CODE_SIZE))
+        && code > 0x1_0000
+    {
+        let _ = std::fs::write(dir.join("code.bin"), grab(code, (size as usize).min(MAX_BLOCK)));
+    }
+    // Every pointer in the header: dumped up to the next header pointer above it (or 1 MiB).
+    let mut ptrs: Vec<(usize, usize)> = header
+        .chunks_exact(8)
+        .enumerate()
+        .map(|(i, c)| (i * 8, u64::from_le_bytes(c.try_into().unwrap()) as usize))
+        .filter(|&(_, v)| v > 0x1_0000 && v < 0x7FFF_FFFF_FFFF && v != program)
+        .collect();
+    ptrs.sort_by_key(|&(_, v)| v);
+    ptrs.dedup_by_key(|p| p.1);
+    for i in 0..ptrs.len() {
+        let (field, at) = ptrs[i];
+        let limit = ptrs.get(i + 1).map_or(1 << 20, |n| (n.1 - at).min(MAX_BLOCK));
+        let bytes = grab(at, limit.min(MAX_BLOCK));
+        if !bytes.is_empty() {
+            let _ = std::fs::write(dir.join(format!("field-{field:03X}-{at:X}.bin")), bytes);
+        }
+    }
+    crate::scan::log(&format!("scriptvm: dumped program 0x{hash:08X} to {}", dir.display()));
 }
 
 unsafe extern "system" fn script_call_detour(
@@ -516,6 +580,9 @@ fn maybe_tick(thread: usize) {
             crate::pedpool::cpp_selftest(image);
             crate::extras::script_thread_tick(image);
             crate::more::script_thread_tick(image);
+            crate::kit::script_thread_tick(image);
+        crate::zombie::script_thread_tick(image);
+        crate::kit2::script_thread_tick(image);
             crate::tricks::script_thread_tick(image);
             crate::sticky::script_thread_tick(image);
             crate::camprobe::script_thread_tick(image);

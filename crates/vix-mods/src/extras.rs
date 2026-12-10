@@ -63,6 +63,8 @@ const HOLD_EVERY: Duration = Duration::from_millis(400);
 enum Request {
     Heal,
     ClearWanted,
+    FixProfile,
+    Body(BodyShape),
     Boost,
     Flip,
     ShutDoors,
@@ -140,7 +142,13 @@ pub fn install(menu: &mut menu::Menu) {
         Entry::Action("extras.heal"),
         Entry::Toggle("extras.autoheal"),
         Entry::Action("extras.wanted.clear"),
+        Entry::Action("extras.wanted.profile"),
         Entry::Toggle("extras.wanted.never"),
+        Entry::Readout("extras.body.status"),
+        Entry::Action("extras.body.skinny"),
+        Entry::Action("extras.body.normal"),
+        Entry::Action("extras.body.buff"),
+        Entry::Action("extras.body.hulk"),
         Entry::Toggle("extras.invisible"),
         Entry::Choice("extras.moverate"),
         Entry::Toggle("extras.fastrun"),
@@ -216,6 +224,7 @@ pub fn install(menu: &mut menu::Menu) {
         "vehicle tools: get in a vehicle".to_owned(),
     );
     menu.set_readout("extras.world.status", "world tools ready".to_owned());
+    menu.set_readout("extras.body.status", "pick a body".to_owned());
     menu.set_readout("extras.chaos.status", "pick an effect".to_owned());
 }
 
@@ -254,6 +263,9 @@ pub fn tick() {
     crate::shvi_cmd::tick();
     crate::emotes::tick();
     crate::more::tick();
+    crate::kit::tick();
+    crate::zombie::tick();
+    crate::kit2::tick();
     crate::tricks::tick();
     crate::camprobe::tick();
     shvi_selftest();
@@ -276,6 +288,14 @@ pub fn tick() {
         } else if menu.take_action("extras.wanted.clear") || menu.take_action("extras.chaos.wanted")
         {
             request = Some(Request::ClearWanted);
+        } else if menu.take_action("extras.wanted.profile") {
+            request = Some(Request::FixProfile);
+        } else if let Some(shape) = BodyShape::ALL
+            .iter()
+            .copied()
+            .find(|shape| menu.take_action(shape.action()))
+        {
+            request = Some(Request::Body(shape));
         } else if menu.take_action("extras.vehicle.boost") {
             request = Some(Request::Boost);
         } else if menu.take_action("extras.vehicle.flip") {
@@ -1454,6 +1474,9 @@ pub fn script_thread_tick(image: usize) {
         if let Some(request) = request {
             let line = run(image, request);
             crate::scan::log(&format!("extras: {line}"));
+            if matches!(request, Request::Body(_)) {
+                menu::set_readout("extras.body.status", line.clone());
+            }
             menu::set_readout("extras.status", line.clone());
             notify(line);
         }
@@ -1504,6 +1527,8 @@ fn run(image: usize, request: Request) -> String {
     match request {
         Request::Heal => heal(image),
         Request::ClearWanted => clear_wanted(image),
+        Request::FixProfile => fix_profile(image),
+        Request::Body(shape) => set_body(image, shape),
         Request::Boost => boost(image),
         Request::Flip => flip(image),
         Request::ShutDoors => shut_doors(image),
@@ -1581,6 +1606,137 @@ fn clear_wanted(image: usize) -> String {
     let mut args = [ped[0], ped[1]];
     let after = invoke_slots(image, GET_PLAYER_WANTED_LEVEL_RVA, &mut args, 1)[0];
     format!("wanted {before} -> {after}")
+}
+
+/// A body the protagonist can be given in one press: the game's weight and muscle ranks
+/// (attributes 14 and 29, normally 0 to 100, the ones working out and eating move).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BodyShape {
+    Skinny,
+    Normal,
+    Buff,
+    Hulk,
+}
+
+impl BodyShape {
+    const ALL: [BodyShape; 4] = [Self::Skinny, Self::Normal, Self::Buff, Self::Hulk];
+
+    fn action(self) -> &'static str {
+        match self {
+            Self::Skinny => "extras.body.skinny",
+            Self::Normal => "extras.body.normal",
+            Self::Buff => "extras.body.buff",
+            Self::Hulk => "extras.body.hulk",
+        }
+    }
+
+    /// (weight, muscle).
+    fn ranks(self) -> (u32, u32) {
+        match self {
+            Self::Skinny => (0, 0),
+            Self::Normal => (50, 50),
+            Self::Buff => (35, 100),
+            // Past the game's own 100: what the game keeps is read back and shown.
+            Self::Hulk => (100, 100),
+        }
+    }
+}
+
+const ATTR_WEIGHT: u64 = 14;
+const ATTR_MUSCLE: u64 = 29;
+
+fn body_rank(image: usize, ped: [u64; 2], attr: u64) -> Option<u32> {
+    let mut args = [ped[0], ped[1], attr];
+    match crate::natives::call_guarded(image, "GET_ATTRIBUTE_RANK", &mut args, 1) {
+        Ok(Some(ret)) => Some(ret[0] as u32),
+        _ => None,
+    }
+}
+
+/// Sets the protagonist's weight and muscle ranks, then reads back what the game kept.
+fn set_body(image: usize, shape: BodyShape) -> String {
+    let Some(ped) = player_ped_ref(image) else {
+        return "body: no player ped yet".to_owned();
+    };
+    if !crate::natives::is_bound("SET_ATTRIBUTE_BASE_RANK") {
+        return "body: the body setter was not found in this game build".to_owned();
+    }
+    let (weight, muscle) = shape.ranks();
+    for (attr, rank) in [(ATTR_WEIGHT, weight), (ATTR_MUSCLE, muscle)] {
+        let mut args = [ped[0], ped[1], attr, u64::from(rank)];
+        if crate::natives::call_guarded(image, "SET_ATTRIBUTE_BASE_RANK", &mut args, 0).is_err() {
+            return "body: the game refused the change".to_owned();
+        }
+    }
+    let refreshed = refresh_body(image, ped);
+    let show = |v: Option<u32>| v.map_or("?".to_owned(), |v| v.to_string());
+    format!(
+        "body {:?}: weight {}, muscle {} ({refreshed})",
+        shape,
+        show(body_rank(image, ped, ATTR_WEIGHT)),
+        show(body_rank(image, ped, ATTR_MUSCLE))
+    )
+}
+
+/// Asks the game to rebuild the player's look so new ranks show now, not at the next
+/// load: the character's own outfit put back on, then a ped variation update. Each step
+/// is guarded and skipped when its native is not in this build; the answer names what ran.
+fn refresh_body(image: usize, ped: [u64; 2]) -> String {
+    use crate::natives::{call_guarded, is_bound};
+    let mut done: Vec<&str> = Vec::new();
+    if is_bound("_GET_PERSCHAR_INDEX_FROM_PED_INDEX") && is_bound("_GET_PERSCHAR_OUTFIT") && is_bound("_SET_PERSCHAR_OUTFIT") {
+        if let Ok(Some(r)) = call_guarded(image, "_GET_PERSCHAR_INDEX_FROM_PED_INDEX", &mut [ped[0], ped[1]], 1) {
+            let index = r[0] & 0xFFFF_FFFF;
+            if index != 0xFFFF_FFFF {
+                if let Ok(Some(o)) = call_guarded(image, "_GET_PERSCHAR_OUTFIT", &mut [index], 1) {
+                    let outfit = o[0] & 0xFFFF_FFFF;
+                    if outfit != 0xFFFF_FFFF && call_guarded(image, "_SET_PERSCHAR_OUTFIT", &mut [index, outfit], 0).is_ok() {
+                        done.push("outfit re-applied");
+                    }
+                }
+            }
+        }
+    }
+    if is_bound("_UPDATE_PED_VARIATION") {
+        let mut args = [ped[0], ped[1], 0, 1, 1, 1, 0];
+        if call_guarded(image, "_UPDATE_PED_VARIATION", &mut args, 0).is_ok() {
+            done.push("look updated");
+        }
+    }
+    if done.is_empty() {
+        "no live refresh in this build; shows after a save reload".to_owned()
+    } else {
+        done.join(", ")
+    }
+}
+
+/// Wipes the player's criminal profile clean: the stars, every open police report, and
+/// the wanted difficulty the game has built up against you. Each step is a game native;
+/// one that did not bind in this build, or faults, is skipped and named in the status.
+fn fix_profile(image: usize) -> String {
+    let Some(ped) = player_ped_ref(image) else {
+        return "criminal profile: no player ped yet".to_owned();
+    };
+    let mut args = [ped[0], ped[1]];
+    invoke_slots(image, CLEAR_PLAYER_WANTED_LEVEL_RVA, &mut args, 0);
+    let mut skipped: Vec<&str> = Vec::new();
+    for (name, takes_player) in [
+        ("CANCEL_ALL_POLICE_REPORTS", false),
+        ("RESET_WANTED_LEVEL_DIFFICULTY", true),
+    ] {
+        let mut args = [ped[0], ped[1]];
+        let args: &mut [u64] = if takes_player { &mut args } else { &mut [] };
+        if !matches!(crate::natives::call_guarded(image, name, args, 0), Ok(Some(_))) {
+            skipped.push(name);
+        }
+    }
+    let mut args = [ped[0], ped[1]];
+    let after = invoke_slots(image, GET_PLAYER_WANTED_LEVEL_RVA, &mut args, 1)[0];
+    if skipped.is_empty() {
+        format!("criminal profile wiped: wanted {after}, reports cancelled, difficulty reset")
+    } else {
+        format!("criminal profile: wanted {after}; not available here: {}", skipped.join(", "))
+    }
 }
 
 /// `SET_VEHICLE_FORWARD_SPEED` on a vehicle reference (a plane spawned in the air).
@@ -2885,6 +3041,16 @@ pub fn describe(entry: &Entry) -> Option<&'static str> {
         Entry::Action("extras.heal") => "Full health; gets you up if you are down",
         Entry::Toggle("extras.autoheal") => "Puts your health back to maximum when it drops",
         Entry::Action("extras.wanted.clear") => "Clears the stars you have now",
+        Entry::Readout("extras.body.status") => "What the last body button did, and what the game kept",
+        Entry::Action("extras.body.skinny") => "Weight and muscle to zero: as thin as the game goes",
+        Entry::Action("extras.body.normal") => "Weight and muscle back to the middle",
+        Entry::Action("extras.body.buff") => "Full muscle, low weight; saved with your game",
+        Entry::Action("extras.body.hulk") => {
+            "Muscle pushed past the game's maximum; shows what the game kept"
+        }
+        Entry::Action("extras.wanted.profile") => {
+            "Wipes your record clean: stars, open police reports and how hard the police come at you"
+        }
         Entry::Toggle("extras.wanted.never") => {
             "Clears new stars and caps the wanted level at zero"
         }

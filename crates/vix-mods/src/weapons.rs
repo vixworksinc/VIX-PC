@@ -1219,3 +1219,12 @@ fn step_my_set(image: usize, thread: usize) {
         notify(msg);
     }
 }
+
+/// Leaves a ped with fists (or a knife): the near-empty "Fists or knife" collection,
+/// which replaces what it carries, then that in its hands. Used by zombie mode.
+pub(crate) fn unarm(image: usize, guid: [u64; 2]) {
+    let clear = COLLECTIONS.iter().find(|c| c.label == "Fists or knife").map_or(0x9D55_58E1, |c| c.hash);
+    let mut args = [guid[0], guid[1], u64::from(clear), LOADOUT_REASON];
+    crate::natives::call_or(image, "_GIVE_WEAPON_COLLECTION_TO_PED", GIVE_WEAPON_COLLECTION_RVA, &mut args, 0);
+    equip_best(image, guid);
+}
