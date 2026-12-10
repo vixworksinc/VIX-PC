@@ -79,6 +79,7 @@ mod perf_flags;
 /// The F8 mod menu of VIX-PC (`mods.rs`, `host/modpanel.rs`, the `vix-mods` crate).
 pub mod mods;
 pub mod taskbar;
+pub use perf_flags::opt_fence_wait;
 pub mod dxgi;
 pub mod fence;
 pub mod frame;
@@ -103,6 +104,7 @@ mod primitive;
 pub mod query;
 pub mod queue;
 mod queues;
+mod record_stats;
 pub mod reflex;
 pub mod regions;
 mod residency;
