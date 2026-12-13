@@ -2086,7 +2086,7 @@ pub(crate) fn set_entity_gravity_ref(image: usize, guid: [u64; 2], enable: bool)
     invoke_slots(image, SET_ENTITY_HAS_GRAVITY_RVA, &mut args, 0);
 }
 
-fn set_entity_velocity_ref(image: usize, guid: [u64; 2], vel: [f32; 3]) {
+pub(crate) fn set_entity_velocity_ref(image: usize, guid: [u64; 2], vel: [f32; 3]) {
     let mut args = [
         guid[0],
         guid[1],

@@ -237,6 +237,9 @@ const BY_ID: &[(&str, u64)] = &[
     // Collision checks and the full restore after no-clip.
     ("GET_ENTITY_COLLISION_DISABLED", 0xF0BA_5625_55D0_522C),
     ("SET_ENTITY_COMPLETELY_DISABLE_COLLISION", 0xB7EC_78A5_1FA7_F137),
+    // Fall speed: how fast the player falls, and whether the chute is out.
+    ("GET_ENTITY_VELOCITY", 0x2730_6B56_B7FA_2D4E),
+    ("GET_PED_PARACHUTE_STATE", 0x8336_8649_8630_267D),
     // kit.rs (ids and arguments from Nod Menu's SDK, MIT).
     ("SET_PED_HEIGHT_CM", 0x895D_CFB4_6986_74C9),
     ("RESET_PED_STAMINA", 0x38FC_39F2_C9AE_C500),

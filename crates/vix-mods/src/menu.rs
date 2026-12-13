@@ -2490,8 +2490,9 @@ pub fn install_default() {
 
 /// Switches that act on the player at once and are not carried over from the last run:
 /// a saved Fly switched no-clip on while the world was still loading.
-const START_OFF: [&str; 32] = [
+const START_OFF: [&str; 33] = [
     "kit2.slowmo",
+    "kit2.fall",
     "zombie.mode",
     "zombie.self",
     "camprobe.on",

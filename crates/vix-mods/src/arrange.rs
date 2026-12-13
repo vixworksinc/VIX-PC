@@ -67,6 +67,8 @@ const PLAYER: &[Entry] = &[
     T("kit.antiarrest"),
     T("kit.nodispatch"),
     A("kit2.solid"),
+    T("kit2.fall"),
+    C("kit2.fall.mult"),
     R("kit.status"),
     // Moving
     T("extras.fastrun"),

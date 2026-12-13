@@ -11,6 +11,11 @@
 //!   spin a lost tail rotor gives, held until it comes down. Yours, the nearest one, or
 //!   every one around. The game has no named call that breaks the rotor part itself.
 //!
+//! * Player: fall speed. A fall starts at the game's own speed and gets faster the nearer
+//!   the ground is: extra gravity grows with the square of how much of the drop is done,
+//!   up to the chosen multiple at the ground. Off in vehicles, with the chute out and in
+//!   no-clip.
+//!
 //! As elsewhere, the panel records what was asked; the game's script thread makes the
 //! calls. Every call is guarded, and a native missing from this build is named, not called.
 
@@ -51,6 +56,13 @@ const SPIN_FOR: Duration = Duration::from_secs(20);
 /// Yaw rate of a heli with no tail rotor, radians a second.
 const SPIN_RATE: f32 = 3.2;
 const HELI_RANGE: f32 = 600.0;
+const FALL_MULTS: &[&str] = &["1.5x", "2x", "3x", "5x"];
+/// A fall: going down faster than this (m/s), higher than this above the ground (m).
+const FALL_START_MPS: f32 = -3.0;
+const FALL_START_M: f32 = 2.0;
+/// Fastest fall this row makes (m/s), and gravity (m/s²).
+const FALL_MOST_MPS: f32 = -110.0;
+const GRAVITY: f32 = 9.8;
 
 const ACTIONS: &[&str] = &["kit2.solid", "kit2.animal.go", "kit2.heli.mine", "kit2.heli.nearest", "kit2.heli.all"];
 
@@ -82,6 +94,15 @@ struct State {
     pending: Option<Pending>,
     hunts: Vec<Hunt>,
     spinning: Vec<([u64; 2], Instant)>,
+    fall: Option<Fall>,
+}
+
+/// The fall under way: the height it started from, the speed this row last gave (the
+/// game may pull a fall back to its own top speed between ticks), and when.
+struct Fall {
+    top: f32,
+    speed: f32,
+    at: Instant,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -97,7 +118,11 @@ pub fn install(menu: &mut menu::Menu) {
         Entry::Action("kit2.animal.go"),
         Entry::Readout("kit2.status"),
     ]);
-    add_rows(menu, "Player", None, &[Entry::Action("kit2.solid")]);
+    add_rows(menu, "Player", None, &[
+        Entry::Action("kit2.solid"),
+        Entry::Toggle("kit2.fall"),
+        Entry::Choice("kit2.fall.mult"),
+    ]);
     add_rows(menu, "Vehicles", None, &[
         Entry::Action("kit2.heli.mine"),
         Entry::Action("kit2.heli.nearest"),
@@ -105,6 +130,8 @@ pub fn install(menu: &mut menu::Menu) {
     ]);
     menu.set_options("kit2.slowmo.speed", SLOW_SPEEDS);
     menu.set_choice("kit2.slowmo.speed", "0.3x");
+    menu.set_options("kit2.fall.mult", FALL_MULTS);
+    menu.set_choice("kit2.fall.mult", "2x");
     menu.set_options("kit2.animal", ANIMAL_LABELS);
     menu.set_choice("kit2.animal", "Gator");
     menu.set_options("kit2.animal.prey", PREYS);
@@ -131,6 +158,8 @@ pub(crate) fn label(name: &str) -> Option<&'static str> {
     Some(match name {
         "kit2.slowmo" => "Slow-mo with sound",
         "kit2.slowmo.speed" => "Slow-mo speed",
+        "kit2.fall" => "Faster falling",
+        "kit2.fall.mult" => "Fall speed at the ground",
         "kit2.animal" => "Animal",
         "kit2.animal.prey" => "Attack who",
         "kit2.animal.go" => "Animal attack",
@@ -151,6 +180,8 @@ pub(crate) fn hint(entry: &Entry) -> Option<&'static str> {
         Entry::Choice("kit2.animal") | Entry::Action("kit2.animal.go") => {
             "Spawns it beside the target; it hunts them and bites (knockdown + damage); sharks need water"
         }
+        Entry::Toggle("kit2.fall") => "Falls start at normal speed and speed up the nearer you get to the ground. Off in vehicles, with the parachute out and in no-clip",
+        Entry::Choice("kit2.fall.mult") => "How strong gravity gets by the time you reach the ground (the game's own is 1x)",
         Entry::Choice("kit2.animal.prey") => "The nearest person around you, or you",
         Entry::Action("kit2.heli.mine") => "The heli you are in spins out and goes down (you are in it!)",
         Entry::Action("kit2.heli.nearest") => "The closest heli flying near you spins out and goes down",
@@ -184,6 +215,69 @@ pub(crate) fn slow_sound(image: usize, on: bool) {
     }
     let name = if on { "ACTIVATE_AUDIO_SLOWMO_MODE" } else { "DEACTIVATE_AUDIO_SLOWMO_MODE" };
     call(image, name, &mut [SLOWMO_SOUND], 0);
+}
+
+fn fall_mult() -> f32 {
+    match menu::choice("kit2.fall.mult") {
+        Some("1.5x") => 1.5,
+        Some("3x") => 3.0,
+        Some("5x") => 5.0,
+        _ => 2.0,
+    }
+}
+
+/// The player's velocity (m/s), from the game.
+fn velocity(image: usize, guid: [u64; 2]) -> Option<[f32; 3]> {
+    let r = call(image, "GET_ENTITY_VELOCITY", &mut [guid[0], guid[1], 0], 2)?;
+    let v = [f32::from_bits(r[0] as u32), f32::from_bits((r[0] >> 32) as u32), f32::from_bits(r[1] as u32)];
+    v.iter().all(|x| x.is_finite()).then_some(v)
+}
+
+/// One tick of faster falling (see the top of this file).
+fn fall_tick(image: usize, st: &mut State, me: [u64; 2], now: Instant) {
+    let wanted = menu::toggle("kit2.fall")
+        && !crate::pedpool::noclip_on()
+        && crate::pedpool::vehicle_ped_is_using(image, me).is_none()
+        // 1 opening, 2 open: the chute does the slowing then.
+        && !call(image, "GET_PED_PARACHUTE_STATE", &mut [me[0], me[1]], 1)
+            .is_some_and(|r| matches!(r[0] as u32 as i32, 1 | 2));
+    let reading = if wanted { velocity(image, me) } else { None };
+    let height = call(image, "GET_ENTITY_HEIGHT_ABOVE_GROUND", &mut [me[0], me[1], 1], 1)
+        .map(|r| f32::from_bits(r[0] as u32))
+        .filter(|h| h.is_finite());
+    let (Some(v), Some(h)) = (reading, height) else {
+        st.fall = None;
+        return;
+    };
+    // A landing, a climb, or a hold in mid-air ends it; a new drop starts one.
+    if h < 0.8 || v[2] > -1.0 {
+        st.fall = None;
+        return;
+    }
+    let fall = match st.fall.as_mut() {
+        Some(fall) => fall,
+        None if v[2] < FALL_START_MPS && h > FALL_START_M => {
+            st.fall.insert(Fall { top: h, speed: v[2], at: now })
+        }
+        None => return,
+    };
+    // Stopped hard (water, a roof the height check missed, a grab): no more pushing.
+    if fall.speed < -10.0 && v[2] > fall.speed * 0.5 {
+        st.fall = None;
+        return;
+    }
+    fall.top = fall.top.max(h);
+    let dt = now.duration_since(fall.at).as_secs_f32().min(0.1);
+    fall.at = now;
+    // How much of the drop is done, squared: no change at the top, all of it at the ground.
+    let done = (1.0 - h / fall.top).clamp(0.0, 1.0);
+    let extra = GRAVITY * (fall_mult() - 1.0) * done * done * dt;
+    // From the faster of the game's speed and the one this row gave last.
+    let speed = (v[2].min(fall.speed) - extra).max(FALL_MOST_MPS);
+    fall.speed = speed;
+    if extra > 0.0 {
+        crate::pedpool::set_entity_velocity_ref(image, me, [v[0], v[1], speed]);
+    }
 }
 
 fn slow_speed() -> f32 {
@@ -384,6 +478,8 @@ pub fn script_thread_tick(image: usize) {
         st.sound_on = false;
     }
     st.slow_on = slow;
+
+    fall_tick(image, st, me, now);
 
     // The animal: once it exists, set it on the prey and keep it there.
     if let Some(p) = &st.pending {
